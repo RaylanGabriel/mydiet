@@ -79,6 +79,8 @@ function MealForm() {
   const [loadingMeal, setLoadingMeal] = useState(!!editId)
   // Trava síncrona: impede envios duplicados por cliques rápidos antes do re-render
   const submittingRef = useRef(false)
+  // Fixo enquanto o formulário está aberto: tentar de novo não duplica a refeição
+  const [novoId] = useState(() => crypto.randomUUID())
   const [selectedType, setSelectedType] = useState<MealType>(mealTypes[0].value)
   const [horario, setHorario] = useState(mealTypes[0].defaultTime)
   const [items, setItems] = useState<MealItemInput[]>([emptyItem()])
@@ -200,6 +202,7 @@ function MealForm() {
       const validItems = items.filter((item) => item.nome.trim() !== '')
       await saveMeal({
         id: editId ?? undefined,
+        novoId,
         data,
         tipo: selectedType,
         nome: mealType.label,
@@ -366,7 +369,7 @@ function MealForm() {
                         required
                       />
                       <p className="text-xs text-muted-foreground mt-1">
-                        Altere a quantidade para recalcular automaticamente
+                        Em g, kg, ml ou l, os valores são recalculados automaticamente
                       </p>
                     </Field>
                     <div className="grid grid-cols-2 gap-3">

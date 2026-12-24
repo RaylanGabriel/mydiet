@@ -36,6 +36,11 @@ export function useMonthSessions(year: number, month: number) {
   return { sessions: data ?? [], error, isLoading }
 }
 
+/** Marca os treinos criados pelo plano, para não criar os mesmos duas vezes sem querer. */
+export const DESCRICAO_PLANO = 'Criado pelo plano sugerido'
+
+export const nomeTreinoDoPlano = (treino: PlanWorkout) => `${treino.nome} - ${treino.foco}`
+
 const WORKOUT_SELECT = '*, workout_exercises(*, exercise:exercises(*))'
 
 async function requireUserId() {
@@ -131,35 +136,40 @@ export function useWorkouts() {
     const idByName = new Map((library ?? []).map((ex) => [ex.nome as string, ex.id as string]))
     const missing = names.filter((nome) => !idByName.has(nome))
 
+    // Dois inserts em lote (cada um grava tudo ou nada). Se o segundo falhar, os
+    // treinos do primeiro são apagados: tentar de novo não deixa cópias.
     const baseOrder = data?.length ?? 0
-    for (const [i, planWorkout] of planWorkouts.entries()) {
-      const { data: created, error: insertError } = await supabase
-        .from('workouts')
-        .insert({
-          user_id: userId,
-          nome: `${planWorkout.nome} - ${planWorkout.foco}`,
-          descricao: 'Criado pelo plano sugerido',
-          dias_semana: planWorkout.dias_semana,
-          ordem: baseOrder + i,
-        })
-        .select('id')
-        .single()
-      if (insertError) throw insertError
-
-      const rows = planWorkout.exercicios
+    const treinos = planWorkouts.map((planWorkout, i) => ({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      nome: nomeTreinoDoPlano(planWorkout),
+      descricao: DESCRICAO_PLANO,
+      dias_semana: planWorkout.dias_semana,
+      ordem: baseOrder + i,
+    }))
+    const ids = treinos.map((treino) => treino.id)
+    const rows = planWorkouts.flatMap((planWorkout, i) =>
+      planWorkout.exercicios
         .filter((ex) => idByName.has(ex.nome))
         .map((ex, ordem) => ({
-          workout_id: created.id,
+          workout_id: ids[i],
           user_id: userId,
           exercise_id: idByName.get(ex.nome),
           series: ex.series,
           repeticoes: ex.repeticoes,
           descanso_segundos: ex.descanso_segundos,
           ordem,
-        }))
-      if (rows.length > 0) {
-        const { error: exercisesError } = await supabase.from('workout_exercises').insert(rows)
-        if (exercisesError) throw exercisesError
+        })),
+    )
+
+    const { error: insertError } = await supabase.from('workouts').insert(treinos)
+    if (insertError) throw insertError
+    if (rows.length > 0) {
+      const { error: exercisesError } = await supabase.from('workout_exercises').insert(rows)
+      if (exercisesError) {
+        await supabase.from('workouts').delete().in('id', ids)
+        await mutate()
+        throw exercisesError
       }
     }
     await mutate()
@@ -255,10 +265,12 @@ export function useWorkout(id: string) {
     const reordered = list.map((ex, i) => ({ ...ex, ordem: i }))
     await mutate({ ...data, workout_exercises: reordered }, { revalidate: false })
     const supabase = createClient()
-    await Promise.all(
+    const results = await Promise.all(
       reordered.map((ex) => supabase.from('workout_exercises').update({ ordem: ex.ordem }).eq('id', ex.id)),
     )
     await mutate()
+    const failed = results.find((r) => r.error)
+    if (failed?.error) throw failed.error
   }
 
   const removeExercise = async (workoutExerciseId: string) => {

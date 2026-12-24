@@ -32,6 +32,7 @@ import { formatDuration, getWorkoutExerciseLoads, type Exercise, type Workout, t
 import { SwapExerciseSheet } from '@/components/workouts/swap-exercise-sheet'
 import { CARDIO_METRIC_INFO, cardioHint, cardioMetrics, formatCardio, parseMinutes, type CardioMetric } from '@/lib/cardio'
 import { exerciseKind, formatSeconds, parseSeconds, type ExerciseKind } from '@/lib/exercise-kind'
+import { formatShortDate, toLocalDateString } from '@/lib/date'
 import { cn } from '@/lib/utils'
 import { clearActiveWorkout, setActiveWorkout } from '@/lib/active-workout'
 
@@ -50,6 +51,8 @@ interface SetState {
 
 interface RunState {
   startedAt: string
+  /** Última mudança no treino. Ausente em progresso salvo por versões antigas. */
+  lastActivityAt?: string
   sets: Record<string, SetState[]>
   /** Trocas feitas só neste treino (máquina ocupada): id do item do treino → exercício usado */
   swaps?: Record<string, Exercise>
@@ -65,6 +68,17 @@ const toNum = (s: string | undefined) => {
   return Number.isFinite(n) ? n : null
 }
 const kg = (n: number) => (Math.round(n * 10) / 10).toString().replace('.', ',')
+
+/**
+ * Sem mexer no treino por mais que isso, ele é tratado como parado: continuar
+ * como se nada tivesse acontecido gravaria a data e a duração erradas.
+ */
+const PARADO_MS = 3 * 60 * 60 * 1000
+
+const estaParado = (state: RunState) =>
+  Date.now() - new Date(state.lastActivityAt ?? state.startedAt).getTime() > PARADO_MS
+
+const temSerieFeita = (state: RunState) => Object.values(state.sets).some((list) => list.some((set) => set.done))
 
 function storageKey(workoutId: string) {
   return `treino-em-andamento-${workoutId}`
@@ -126,6 +140,7 @@ function loadState(workout: Workout): RunState {
       const restAtivo = parsed.restEndsAt && parsed.restEndsAt > Date.now()
       return {
         startedAt: parsed.startedAt,
+        lastActivityAt: parsed.lastActivityAt,
         sets: fresh.sets,
         swaps,
         restEndsAt: restAtivo ? parsed.restEndsAt : null,
@@ -159,6 +174,23 @@ function setRecord(kind: ExerciseKind, set: SetState, history: ExerciseHistory |
   return null
 }
 
+/** Série equivalente da última vez (ou a última que houve, se antes foram menos séries). */
+function lastSetFor(history: ExerciseHistory | undefined, index: number): HistorySet | undefined {
+  const last = history?.last ?? []
+  return last[index] ?? last[last.length - 1]
+}
+
+/** Preenche só o que está vazio na série com o que foi feito da última vez. */
+function valoresSugeridos(kind: ExerciseKind, set: SetState, prev: HistorySet | undefined): Partial<SetState> {
+  if (!prev || kind === 'cardio') return {}
+  const vazio = (v: string | undefined) => !v || v.trim() === ''
+  if (kind === 'tempo') return vazio(set.seg) && prev.duracao_seg != null ? { seg: str(prev.duracao_seg) } : {}
+  return {
+    ...(vazio(set.reps) && prev.repeticoes > 0 ? { reps: String(prev.repeticoes) } : {}),
+    ...(vazio(set.carga) && prev.carga_kg != null ? { carga: str(prev.carga_kg) } : {}),
+  }
+}
+
 function describeLast(kind: ExerciseKind, s: HistorySet) {
   if (kind === 'tempo') return s.duracao_seg != null ? `${s.duracao_seg}s` : '—'
   if (kind === 'cardio') return formatCardio(s) || '—'
@@ -187,15 +219,34 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmExit, setConfirmExit] = useState(false)
+  /** Treino retomado muito depois: pergunta antes de continuar */
+  const [parado, setParado] = useState(false)
   const [summary, setSummary] = useState<SummaryData | null>(null)
   const recordToastRef = useRef(new Set<string>())
 
   useEffect(() => {
-    const loaded = loadState(workout)
+    let loaded = loadState(workout)
+    if (estaParado(loaded)) {
+      // Sem nenhuma série feita não há o que perguntar
+      if (temSerieFeita(loaded)) setParado(true)
+      else loaded = buildInitialState(workout)
+    }
     setState(loaded)
     setRestEndsAt(loaded.restEndsAt ?? null)
     setRestTotal(loaded.restTotal ?? 0)
   }, [workout])
+
+  // App reaberto com esta tela já montada (o celular ficou bloqueado, por exemplo)
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !state || summary) return
+      if (!estaParado(state)) return
+      if (temSerieFeita(state)) setParado(true)
+      else setState((prev) => (prev ? { ...prev, startedAt: new Date().toISOString() } : prev))
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [state, summary])
 
   // Salva o progresso e mantém a barra de "treino em andamento" (visível nas outras abas) atualizada
   useEffect(() => {
@@ -263,22 +314,25 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
       if (!prev) return prev
       const list = [...prev.sets[weId]]
       list[index] = { ...list[index], ...patch }
-      return { ...prev, sets: { ...prev.sets, [weId]: list } }
+      return { ...prev, lastActivityAt: new Date().toISOString(), sets: { ...prev.sets, [weId]: list } }
     })
   }
 
   const toggleSet = (we: WorkoutExercise, index: number) => {
-    const current = state.sets[we.id][index]
-    const marking = !current.done
-    updateSet(we.id, index, { done: marking })
+    const marking = !state.sets[we.id][index].done
+    const ex = effective(we)
+    const kind = exerciseKind(ex)
+    // Campo vazio mostra em cinza o valor da última vez: concluir a série confirma esse valor
+    const sugerido = marking ? valoresSugeridos(kind, state.sets[we.id][index], lastSetFor(history[ex.id], index)) : {}
+    const current = { ...state.sets[we.id][index], ...sugerido }
+    updateSet(we.id, index, { ...sugerido, done: marking })
     if (marking && we.descanso_segundos > 0) {
       setRestTotal(we.descanso_segundos)
       setRestEndsAt(Date.now() + we.descanso_segundos * 1000)
     }
     // Comemora o recorde na hora (uma vez por série)
     if (marking) {
-      const ex = effective(we)
-      const record = setRecord(exerciseKind(ex), { ...current, done: true }, history[ex.id])
+      const record = setRecord(kind, { ...current, done: true }, history[ex.id])
       const key = `${we.id}-${ex.id}-${index}`
       if (record && !recordToastRef.current.has(key)) {
         recordToastRef.current.add(key)
@@ -294,6 +348,7 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
       const last = list[list.length - 1]
       return {
         ...prev,
+        lastActivityAt: new Date().toISOString(),
         sets: { ...prev.sets, [weId]: [...list, { ...(last ?? { reps: '', carga: '' }), done: false }] },
       }
     })
@@ -387,8 +442,8 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
         } else {
           completed.push({
             ...base,
-            repeticoes: parseInt(set.reps) || 0,
-            carga_kg: set.carga === '' ? null : parseFloat(set.carga.replace(',', '.')) || 0,
+            repeticoes: Math.max(0, parseInt(set.reps) || 0),
+            carga_kg: set.carga === '' ? null : Math.max(0, toNum(set.carga) ?? 0),
           })
         }
       })
@@ -415,6 +470,21 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
       )
       setSaving(false)
     }
+  }
+
+  const recomecar = () => {
+    recordToastRef.current.clear()
+    setState(buildInitialState(workout))
+    setRestEndsAt(null)
+    setParado(false)
+  }
+
+  /** Mantém as séries marcadas, mas o tempo e a data passam a contar de agora */
+  const continuarAgora = () => {
+    const agora = new Date().toISOString()
+    setState((prev) => (prev ? { ...prev, startedAt: agora, lastActivityAt: agora } : prev))
+    setRestEndsAt(null)
+    setParado(false)
   }
 
   const handleDiscard = () => {
@@ -519,6 +589,22 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
         onOpenChange={(open) => !open && setSwapTarget(null)}
         onSwap={(exercise) => swapTarget && swapExercise(swapTarget, exercise)}
       />
+
+      <AlertDialog open={parado}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Continuar o treino de {formatShortDate(toLocalDateString(new Date(state.startedAt)))}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Você marcou {doneCount} {doneCount === 1 ? 'série' : 'séries'} e parou. Ao continuar, as séries ficam e o
+              tempo volta a contar a partir de agora.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={recomecar}>Começar do zero</AlertDialogCancel>
+            <AlertDialogAction onClick={continuarAgora}>Continuar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmExit} onOpenChange={setConfirmExit}>
         <AlertDialogContent>
@@ -658,7 +744,6 @@ function ExerciseRunCard({
         <StrengthSets
           kind={kind}
           sets={sets}
-          last={history?.last ?? []}
           lastLabel={lastLabel}
           history={history}
           onToggle={onToggle}
@@ -697,7 +782,6 @@ function DoneButton({ done, onClick, label }: { done: boolean; onClick: () => vo
 function StrengthSets({
   kind,
   sets,
-  last,
   lastLabel,
   history,
   onToggle,
@@ -705,7 +789,6 @@ function StrengthSets({
 }: {
   kind: Exclude<ExerciseKind, 'cardio'>
   sets: SetState[]
-  last: HistorySet[]
   lastLabel: string | null
   history: ExerciseHistory | undefined
   onToggle: (index: number) => void
@@ -741,7 +824,7 @@ function StrengthSets({
       </div>
 
       {sets.map((set, i) => {
-        const prev = last[i] ?? last[last.length - 1]
+        const prev = lastSetFor(history, i)
         const record = setRecord(kind, set, history)
         return (
           <div key={i} className="flex flex-col">

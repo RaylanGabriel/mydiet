@@ -85,6 +85,11 @@ export interface MealItemDraft {
 export interface MealDraft {
   /** Presente ao editar uma refeição existente */
   id?: string
+  /**
+   * Refeição nova: id gerado uma vez por formulário. Repetir o envio depois de
+   * uma falha regrava a mesma refeição em vez de criar outra.
+   */
+  novoId: string
   data: string
   tipo: MealType
   nome: string
@@ -93,87 +98,75 @@ export interface MealDraft {
   items: MealItemDraft[]
 }
 
+/** Refeições novas cujo envio falhou no meio: podem ter deixado itens no banco. */
+const incompletas = new Set<string>()
+
 /**
- * Cria ou atualiza uma refeição. Na edição, atualiza os itens que continuam,
- * insere os novos e apaga os removidos, então os totais do dia são
- * recalculados com os valores novos.
+ * Cria ou atualiza uma refeição. Os itens são gravados de uma vez só (ou todos
+ * ou nenhum) e os removidos só saem depois disso, então uma falha no meio nunca
+ * apaga o que já estava salvo, e tentar de novo leva ao mesmo resultado.
  */
 export async function saveMeal(draft: MealDraft): Promise<string> {
   const supabase = createClient()
   const userId = await getUserId()
   if (!userId) throw new Error('Sessão expirada')
 
-  const itemRow = (item: MealItemDraft, ordem: number) => ({
-    nome: item.nome.trim(),
-    quantidade: item.quantidade,
-    calorias: Math.round(item.calorias),
-    proteina: item.proteina,
-    carboidratos: item.carboidratos,
-    gordura: item.gordura,
-    ordem,
-  })
-  const items = draft.items.filter((item) => item.nome.trim() !== '')
+  const editando = !!draft.id
+  const mealId = draft.id ?? draft.novoId
+  const agora = new Date().toISOString()
+  const campos = {
+    nome: draft.nome,
+    horario: draft.horario,
+    tipo: draft.tipo,
+    ordem: draft.ordem,
+    updated_at: agora,
+  }
+  const rows = draft.items
+    .filter((item) => item.nome.trim() !== '')
+    .map((item, ordem) => ({
+      id: item.dbId ?? crypto.randomUUID(),
+      meal_id: mealId,
+      user_id: userId,
+      nome: item.nome.trim(),
+      quantidade: item.quantidade,
+      calorias: Math.round(item.calorias),
+      proteina: item.proteina,
+      carboidratos: item.carboidratos,
+      gordura: item.gordura,
+      ordem,
+      updated_at: agora,
+    }))
 
-  let mealId = draft.id
-  if (mealId) {
-    const { error } = await supabase
-      .from('meals')
-      .update({
-        nome: draft.nome,
-        horario: draft.horario,
-        tipo: draft.tipo,
-        ordem: draft.ordem,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', mealId)
+  try {
+    const { error } = editando
+      ? await supabase.from('meals').update(campos).eq('id', mealId)
+      : await supabase.from('meals').upsert({ ...campos, id: mealId, user_id: userId, data: draft.data, concluida: false })
     if (error) throw error
 
-    const { data: existing, error: existingError } = await supabase.from('meal_items').select('id').eq('meal_id', mealId)
-    if (existingError) throw existingError
-    const keep = new Set(items.map((item) => item.dbId).filter(Boolean))
-    const removed = (existing ?? []).map((row) => row.id as string).filter((id) => !keep.has(id))
-    if (removed.length > 0) {
-      const { error: deleteError } = await supabase.from('meal_items').delete().in('id', removed)
+    if (rows.length > 0) {
+      const { error: itemsError } = await supabase.from('meal_items').upsert(rows)
+      if (itemsError) throw itemsError
+    }
+
+    if (editando || incompletas.has(mealId)) {
+      let sobras = supabase.from('meal_items').delete().eq('meal_id', mealId)
+      if (rows.length > 0) sobras = sobras.not('id', 'in', `(${rows.map((row) => row.id).join(',')})`)
+      const { error: deleteError } = await sobras
       if (deleteError) throw deleteError
     }
-
-    for (const [ordem, item] of items.entries()) {
-      if (!item.dbId) continue
-      const { error: updateError } = await supabase
-        .from('meal_items')
-        .update({ ...itemRow(item, ordem), updated_at: new Date().toISOString() })
-        .eq('id', item.dbId)
-      if (updateError) throw updateError
+  } catch (error) {
+    if (!editando) {
+      incompletas.add(mealId)
+      // Não deixa uma refeição vazia no dia. Se isto também falhar (sem rede),
+      // o próximo envio usa o mesmo id e conserta.
+      await supabase.from('meals').delete().eq('id', mealId)
     }
-  } else {
-    const { data: meal, error } = await supabase
-      .from('meals')
-      .insert({
-        user_id: userId,
-        nome: draft.nome,
-        horario: draft.horario,
-        data: draft.data,
-        tipo: draft.tipo,
-        concluida: false,
-        ordem: draft.ordem,
-      })
-      .select('id')
-      .single()
-    if (error) throw error
-    mealId = meal.id as string
+    throw error
   }
 
-  const novos = items
-    .map((item, ordem) => ({ item, ordem }))
-    .filter(({ item }) => !item.dbId)
-    .map(({ item, ordem }) => ({ ...itemRow(item, ordem), meal_id: mealId, user_id: userId }))
-  if (novos.length > 0) {
-    const { error: insertError } = await supabase.from('meal_items').insert(novos)
-    if (insertError) throw insertError
-  }
-
+  incompletas.delete(mealId)
   await globalMutate(['meals', draft.data])
-  return mealId!
+  return mealId
 }
 
 export function useMeals(date: string) {
@@ -185,15 +178,20 @@ export function useMeals(date: string) {
     }
   )
 
+  /** Muda na tela na hora; se a gravação falhar, volta ao que era e lança o erro. */
   const toggleMealComplete = async (mealId: string, concluida: boolean) => {
-    const supabase = createClient()
-    
-    await supabase
+    const marcar = (meals: MealWithItems[] | undefined, valor: boolean) =>
+      (meals ?? []).map((meal) => (meal.id === mealId ? { ...meal, concluida: valor } : meal))
+
+    await mutate((current) => marcar(current, concluida), { revalidate: false })
+    const { error: updateError } = await createClient()
       .from('meals')
       .update({ concluida, updated_at: new Date().toISOString() })
       .eq('id', mealId)
-
-    mutate()
+    if (updateError) {
+      await mutate((current) => marcar(current, !concluida), { revalidate: false })
+      throw updateError
+    }
   }
 
   const deleteMeal = async (mealId: string) => {
@@ -214,16 +212,16 @@ export function useMeals(date: string) {
     const supabase = createClient()
     
     // First, get the option details
-    const { data: option } = await supabase
+    const { data: option, error: optionError } = await supabase
       .from('food_options')
       .select('*')
       .eq('id', optionId)
       .single()
 
-    if (!option) return
+    if (optionError) throw optionError
 
     // Update the meal item with the option's values
-    await supabase
+    const { error: itemError } = await supabase
       .from('meal_items')
       .update({
         nome: option.nome,
@@ -235,19 +233,22 @@ export function useMeals(date: string) {
         updated_at: new Date().toISOString(),
       })
       .eq('id', itemId)
+    if (itemError) throw itemError
 
     // Mark this option as active, others as inactive
-    await supabase
+    const { error: clearError } = await supabase
       .from('food_options')
       .update({ is_active: false })
       .eq('meal_item_id', itemId)
+    if (clearError) throw clearError
 
-    await supabase
+    const { error: activeError } = await supabase
       .from('food_options')
       .update({ is_active: true })
       .eq('id', optionId)
+    if (activeError) throw activeError
 
-    mutate()
+    await mutate()
   }
 
   const totals = (data || []).reduce(

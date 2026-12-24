@@ -47,6 +47,8 @@ export interface CommonFood {
   id: string
   nome: string
   quantidade_padrao: string
+  /** Quantidade a que os valores se referem. Ausente = 100 g ou 100 ml */
+  base_quantidade?: string
   calorias: number
   proteina: number
   carboidratos: number

@@ -1,11 +1,11 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getUserId } from '@/lib/supabase/get-user-id'
 import { useProfile } from '@/hooks/use-profile'
 import { compressImage } from '@/lib/image-utils'
+import { leaveApp } from '@/lib/session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,7 +24,6 @@ import { cn } from '@/lib/utils'
 const WATER_STEP_PRESETS = [150, 200, 250, 300, 500, 1000]
 
 export default function PerfilPage() {
-  const router = useRouter()
   const photoInputRef = useRef<HTMLInputElement>(null)
   const { profile, isLoading, updateProfile } = useProfile()
   const [nome, setNome] = useState('')
@@ -68,10 +67,12 @@ export default function PerfilPage() {
     } catch (error) {
       console.error('Error saving profile:', error)
       const message = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? '')
-      toast.error('Nao foi possivel salvar', {
+      toast.error('Não foi possível salvar', {
         description: message.includes('agua_por_copo_ml')
           ? 'Execute o script scripts/005_profile_water_step.sql no SQL Editor do Supabase.'
-          : 'Tente novamente em instantes.',
+          : message === 'Sessão expirada'
+            ? 'Sua sessão expirou. Entre novamente.'
+            : 'Tente novamente em instantes.',
       })
     } finally {
       setSaving(false)
@@ -114,8 +115,14 @@ export default function PerfilPage() {
   const handleSignOut = async () => {
     setSigningOut(true)
     const supabase = createClient()
-    await supabase.auth.signOut()
-    router.push('/auth/login')
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      // A sessão continua ativa: ir para o login daria a impressão errada
+      toast.error('Não foi possível sair', { description: 'Verifique sua conexão e tente novamente.' })
+      setSigningOut(false)
+      return
+    }
+    leaveApp()
   }
 
   if (isLoading) {
