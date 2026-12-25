@@ -24,7 +24,7 @@ export function MealItemRow({ item, onSelectOption }: MealItemRowProps) {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between py-2">
+      <div className="flex items-center justify-between py-1.5">
         <div className="flex-1 min-w-0">
           <p className="font-medium text-foreground truncate">{item.nome}</p>
           <p className="text-sm text-muted-foreground">{item.quantidade}</p>
@@ -36,8 +36,8 @@ export function MealItemRow({ item, onSelectOption }: MealItemRowProps) {
           {hasOptions && (
             <button
               onClick={() => setShowOptions(!showOptions)}
-              className="p-1.5 rounded-full hover:bg-muted transition-colors"
-              aria-label="Ver opcoes de substituicao"
+              className="toque -mr-2 flex size-11 items-center justify-center rounded-full hover:bg-muted transition-colors"
+              aria-label="Ver opções de substituição"
             >
               <RefreshCw className="w-4 h-4 text-primary" />
             </button>
@@ -49,7 +49,7 @@ export function MealItemRow({ item, onSelectOption }: MealItemRowProps) {
       {showOptions && hasOptions && (
         <div className="ml-4 pl-4 border-l-2 border-primary/30 space-y-2">
           <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
-            Opcoes de substituicao
+            Opções de substituição
           </p>
           {item.options?.map((option) => (
             <button

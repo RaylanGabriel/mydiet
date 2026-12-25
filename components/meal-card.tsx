@@ -1,9 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import Link from 'next/link'
-import { Check, ChevronDown, ChevronUp, Clock, Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
+import { Check, ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -29,7 +28,8 @@ interface MealCardProps {
 }
 
 export function MealCard({ meal, onToggleComplete, onSelectOption, onDelete }: MealCardProps) {
-  const [expanded, setExpanded] = useState(!meal.concluida)
+  const [expanded, setExpanded] = useState(false)
+  const conteudoId = useId()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -68,76 +68,72 @@ export function MealCard({ meal, onToggleComplete, onSelectOption, onDelete }: M
     }
   }
 
+  const alimentos = meal.items.map((item) => item.nome).join(', ')
+
   return (
-    <Card className={cn(
-      "overflow-hidden transition-all",
-      meal.concluida && "opacity-70"
-    )}>
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="w-full p-4 flex items-center gap-3 text-left hover:bg-muted/50 transition-colors"
-      >
-        {/* Time indicator */}
-        <div className="flex flex-col items-center justify-center min-w-[50px]">
-          <Clock className="w-4 h-4 text-muted-foreground mb-1" />
-          <span className="text-sm font-medium">{formatTime(meal.horario)}</span>
-        </div>
-
-        {/* Meal info */}
-        <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-foreground truncate">
-            {meal.nome || mealTypeLabels[meal.tipo]}
-          </h3>
-          <p className="text-sm text-muted-foreground">
-            {meal.items.length} {meal.items.length === 1 ? 'item' : 'itens'} • {totalCalories} kcal • {totalProteina} g prot.
-          </p>
-        </div>
-
-        {/* Status & expand */}
-        <div className="flex items-center gap-2">
-          {meal.concluida && (
-            <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
-              <Check className="w-4 h-4 text-primary-foreground" />
-            </div>
-          )}
-          {expanded ? (
-            <ChevronUp className="w-5 h-5 text-muted-foreground" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-muted-foreground" />
-          )}
-        </div>
-      </button>
-
-      {/* Expandable content */}
-      {expanded && (
-        <CardContent className="pt-0 pb-4 px-4 border-t border-border">
-          <div className="space-y-3 mt-4">
-            {meal.items.map((item) => (
-              <MealItemRow 
-                key={item.id} 
-                item={item} 
-                onSelectOption={onSelectOption}
-              />
-            ))}
-          </div>
-
-          <div className="flex gap-2 mt-4">
-            {meal.concluida ? (
-              <Button onClick={() => onToggleComplete(meal.id, false)} className="flex-1" variant="secondary">
-                <RotateCcw className="w-4 h-4 mr-2" />
-                Desmarcar
-              </Button>
-            ) : (
-              <Button
-                onClick={() => onToggleComplete(meal.id, true)}
-                className="flex-1"
-                variant="secondary"
-              >
-                <Check className="w-4 h-4 mr-2" />
-                Concluída
-              </Button>
+    <article className="overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="flex items-center">
+        <button
+          type="button"
+          onClick={() => onToggleComplete(meal.id, !meal.concluida)}
+          aria-pressed={!!meal.concluida}
+          aria-label={`${mealName}: concluída`}
+          className="toque group flex w-14 shrink-0 items-center justify-center self-stretch pl-1"
+        >
+          <span
+            className={cn(
+              'flex size-7 items-center justify-center rounded-full border-2 transition-colors duration-200',
+              meal.concluida ? 'border-primary bg-primary' : 'border-muted-foreground/40',
             )}
+          >
+            <Check
+              strokeWidth={3}
+              aria-hidden="true"
+              className={cn(
+                'size-4 text-primary-foreground transition-[opacity,scale] duration-200 ease-out',
+                meal.concluida ? 'scale-100 opacity-100' : 'scale-50 opacity-0',
+              )}
+            />
+          </span>
+        </button>
 
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-controls={conteudoId}
+            className="flex w-full items-center gap-3 py-3.5 pr-4 text-left"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className={cn('truncate font-semibold', meal.concluida ? 'text-muted-foreground' : 'text-foreground')}>
+                  {mealName}
+                </span>
+                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{formatTime(meal.horario)}</span>
+              </span>
+              <span className="block truncate text-sm font-normal text-muted-foreground">{alimentos || 'Sem alimentos'}</span>
+            </span>
+            <span className="shrink-0 text-right">
+              <span className="block text-sm font-semibold tabular-nums text-foreground">{totalCalories} kcal</span>
+              <span className="block text-xs font-normal tabular-nums text-muted-foreground">{totalProteina} g prot.</span>
+            </span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('size-5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out', expanded && 'rotate-180')}
+            />
+          </button>
+        </h3>
+      </div>
+
+      <div id={conteudoId} className="sanfona" data-aberta={expanded} inert={!expanded}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="border-t border-border px-4 pt-2 pb-4">
+            {meal.items.map((item) => (
+              <MealItemRow key={item.id} item={item} onSelectOption={onSelectOption} />
+            ))}
+
+            <div className="mt-3 flex gap-2">
             <Button asChild variant="outline" className="flex-1">
               <Link href={`/adicionar?editar=${meal.id}`}>
                 <Pencil className="w-4 h-4 mr-2" />
@@ -172,9 +168,10 @@ export function MealCard({ meal, onToggleComplete, onSelectOption, onDelete }: M
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+            </div>
           </div>
-        </CardContent>
-      )}
-    </Card>
+        </div>
+      </div>
+    </article>
   )
 }

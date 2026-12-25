@@ -460,6 +460,8 @@ export function WorkoutRunner({ workout }: { workout: Workout }) {
       localStorage.removeItem(storageKey(workout.id))
       clearActiveWorkout(workout.id)
       setRestEndsAt(null)
+      // Os avisos de recorde cobririam a comemoração, que já lista todos
+      toast.dismiss()
       setSummary(data)
       window.scrollTo({ top: 0 })
     } catch (err) {

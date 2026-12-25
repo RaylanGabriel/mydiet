@@ -10,9 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FieldGroup, Field, FieldLabel } from '@/components/ui/field'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import Link from 'next/link'
-import { ImagePlus, LogOut, Save, User, Droplets, Flame, Target, ChevronRight, GlassWater, Palette } from 'lucide-react'
+import { Camera, LogOut, Save, User, Droplets, Flame, Target, ChevronRight, GlassWater, Palette } from 'lucide-react'
 import { InstallAppCard } from '@/components/install-app-card'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { ThemeColorPicker, ThemePreview } from '@/components/theme-color-picker'
@@ -27,8 +28,8 @@ export default function PerfilPage() {
   const photoInputRef = useRef<HTMLInputElement>(null)
   const { profile, isLoading, updateProfile } = useProfile()
   const [nome, setNome] = useState('')
-  const [metaCalorias, setMetaCalorias] = useState(2000)
-  const [metaAgua, setMetaAgua] = useState(2500)
+  const [metaCalorias, setMetaCalorias] = useState('2000')
+  const [metaAgua, setMetaAgua] = useState('2500')
   const [aguaPorCopo, setAguaPorCopo] = useState(250)
   const [saving, setSaving] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
@@ -38,18 +39,20 @@ export default function PerfilPage() {
   useEffect(() => {
     if (profile) {
       setNome(profile.nome || '')
-      setMetaCalorias(profile.meta_calorias_diarias || 2000)
-      setMetaAgua(profile.meta_agua_ml || 2500)
+      setMetaCalorias(String(profile.meta_calorias_diarias || 2000))
+      setMetaAgua(String(profile.meta_agua_ml || 2500))
       setAguaPorCopo(profile.agua_por_copo_ml || 250)
     }
   }, [profile])
+
+  const toques = aguaPorCopo >= 50 ? Math.ceil((parseInt(metaAgua) || 0) / aguaPorCopo) : 0
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     if (saving) return
 
     if (aguaPorCopo < 50 || aguaPorCopo > 2000) {
-      toast.error('Quantidade por toque invalida', {
+      toast.error('Quantidade por toque inválida', {
         description: 'Escolha um valor entre 50 ml e 2000 ml.',
       })
       return
@@ -59,8 +62,8 @@ export default function PerfilPage() {
     try {
       await updateProfile({
         nome,
-        meta_calorias_diarias: metaCalorias,
-        meta_agua_ml: metaAgua,
+        meta_calorias_diarias: parseInt(metaCalorias),
+        meta_agua_ml: parseInt(metaAgua),
         agua_por_copo_ml: aguaPorCopo,
       })
       toast.success('Perfil atualizado!')
@@ -127,23 +130,39 @@ export default function PerfilPage() {
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Spinner className="w-8 h-8" />
+      <div role="status" className="mx-auto w-full max-w-lg flex-1 space-y-6 px-4 pt-6">
+        <span className="sr-only">Carregando...</span>
+        <div className="flex items-center gap-4">
+          <Skeleton className="size-20 rounded-full" />
+          <Skeleton className="h-12 flex-1" />
+        </div>
+        <Skeleton className="h-9" />
+        <Skeleton className="h-96 rounded-xl" />
       </div>
     )
   }
 
   return (
     <div className="flex-1 flex flex-col">
-      {/* Header */}
-      <header className="bg-primary px-4 py-8 rounded-b-3xl">
-        <div className="max-w-lg mx-auto flex flex-col items-center">
-          <Avatar className="mb-3 h-20 w-20 border-2 border-primary-foreground/40">
-            <AvatarImage src={profile?.foto_perfil_url ?? undefined} alt="Foto de perfil" />
-            <AvatarFallback className="bg-primary-foreground/20 text-primary-foreground">
-              <User className="h-10 w-10" />
-            </AvatarFallback>
-          </Avatar>
+      <header className="px-4 pt-6">
+        <div className="mx-auto flex max-w-lg items-center gap-4">
+          <button
+            type="button"
+            disabled={uploadingPhoto}
+            onClick={() => photoInputRef.current?.click()}
+            aria-label={profile?.foto_perfil_url ? 'Trocar foto' : 'Adicionar foto'}
+            className="toque relative shrink-0 rounded-full"
+          >
+            <Avatar className="size-20">
+              <AvatarImage src={profile?.foto_perfil_url ?? undefined} alt="" />
+              <AvatarFallback className="bg-secondary text-secondary-foreground">
+                <User className="size-9" aria-hidden="true" />
+              </AvatarFallback>
+            </Avatar>
+            <span className="absolute -right-0.5 -bottom-0.5 flex size-8 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground">
+              {uploadingPhoto ? <Spinner className="size-4" /> : <Camera className="size-4" aria-hidden="true" />}
+            </span>
+          </button>
           <input
             ref={photoInputRef}
             type="file"
@@ -153,43 +172,30 @@ export default function PerfilPage() {
             aria-label="Escolher foto de perfil da galeria"
             onChange={handlePhotoChange}
           />
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="mb-3"
-            disabled={uploadingPhoto}
-            onClick={() => photoInputRef.current?.click()}
-          >
-            {uploadingPhoto ? <Spinner className="mr-2" /> : <ImagePlus className="mr-2 h-4 w-4" />}
-            {uploadingPhoto ? 'Enviando foto...' : profile?.foto_perfil_url ? 'Trocar foto' : 'Adicionar foto'}
-          </Button>
-          {photoError && <p className="mb-3 text-center text-sm text-primary-foreground" role="alert">{photoError}</p>}
-          <h1 className="text-xl font-bold text-primary-foreground">
-            {profile?.nome || 'Usuario'}
-          </h1>
-          <div className="flex items-center gap-4 mt-2">
-            <span className="flex items-center gap-1 text-primary-foreground/70 text-sm">
-              <Flame className="w-4 h-4" />
-              {profile?.meta_calorias_diarias || 2000} kcal
-            </span>
-            <span className="flex items-center gap-1 text-primary-foreground/70 text-sm">
-              <Droplets className="w-4 h-4" />
-              {((profile?.meta_agua_ml || 2500) / 1000).toFixed(1)}L
-            </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-bold tracking-tight">{profile?.nome || 'Seu perfil'}</h1>
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {(profile?.meta_calorias_diarias || 2000).toLocaleString('pt-BR')} kcal e{' '}
+              {((profile?.meta_agua_ml || 2500) / 1000).toLocaleString('pt-BR')} L de água por dia
+            </p>
           </div>
         </div>
+        {photoError && (
+          <p className="mx-auto mt-3 max-w-lg text-sm text-destructive" role="alert">
+            {photoError}
+          </p>
+        )}
       </header>
 
       {/* Content */}
       <main className="flex-1 px-4 py-6">
         <Tabs defaultValue="perfil" className="max-w-lg mx-auto gap-6">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="perfil">
+          <TabsList className="grid h-12 w-full grid-cols-2 rounded-xl p-1">
+            <TabsTrigger value="perfil" className="rounded-lg">
               <User className="h-4 w-4" aria-hidden="true" />
               Perfil
             </TabsTrigger>
-            <TabsTrigger value="tema">
+            <TabsTrigger value="tema" className="rounded-lg">
               <Palette className="h-4 w-4" aria-hidden="true" />
               Tema
             </TabsTrigger>
@@ -240,9 +246,9 @@ export default function PerfilPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Configuracoes do Perfil</CardTitle>
+              <CardTitle className="text-base">Suas metas</CardTitle>
               <CardDescription>
-                Atualize suas informacoes e metas diarias
+                Valem para todos os dias
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -262,15 +268,17 @@ export default function PerfilPage() {
                     <FieldLabel htmlFor="metaCalorias">
                       <span className="flex items-center gap-2">
                         <Flame className="w-4 h-4 text-orange-500" />
-                        Meta de Calorias Diarias
+                        Calorias por dia (kcal)
                       </span>
                     </FieldLabel>
                     <Input
                       id="metaCalorias"
                       type="number"
                       placeholder="2000"
+                      inputMode="numeric"
+                      required
                       value={metaCalorias}
-                      onChange={(e) => setMetaCalorias(parseInt(e.target.value) || 2000)}
+                      onChange={(e) => setMetaCalorias(e.target.value)}
                       min={1000}
                       max={5000}
                     />
@@ -282,15 +290,17 @@ export default function PerfilPage() {
                     <FieldLabel htmlFor="metaAgua">
                       <span className="flex items-center gap-2">
                         <Droplets className="w-4 h-4 text-blue-500" />
-                        Meta de Agua Diaria (ml)
+                        Água por dia (ml)
                       </span>
                     </FieldLabel>
                     <Input
                       id="metaAgua"
                       type="number"
                       placeholder="2500"
+                      inputMode="numeric"
+                      required
                       value={metaAgua}
-                      onChange={(e) => setMetaAgua(parseInt(e.target.value) || 2500)}
+                      onChange={(e) => setMetaAgua(e.target.value)}
                       min={1000}
                       max={5000}
                       step={50}
@@ -336,9 +346,9 @@ export default function PerfilPage() {
                       className="mt-2"
                     />
                     <p className="text-xs text-muted-foreground mt-1">
-                      Quanto de agua e somado cada vez que voce toca no + na tela inicial
-                      {aguaPorCopo >= 50 && metaAgua > 0
-                        ? ` (${Math.ceil(metaAgua / aguaPorCopo)} ${Math.ceil(metaAgua / aguaPorCopo) === 1 ? 'vez' : 'vezes'} para bater a meta)`
+                      Quanto de água é somado cada vez que você toca no + na tela inicial
+                      {toques > 0
+                        ? ` (${toques} ${toques === 1 ? 'vez' : 'vezes'} para bater a meta)`
                         : ''}
                       .
                     </p>
@@ -347,7 +357,7 @@ export default function PerfilPage() {
 
                 <Button type="submit" className="w-full mt-6" disabled={saving}>
                   {saving ? <Spinner className="mr-2" /> : <Save className="w-4 h-4 mr-2" />}
-                  {saving ? 'Salvando...' : 'Salvar Alteracoes'}
+                  {saving ? 'Salvando...' : 'Salvar alterações'}
                 </Button>
               </form>
             </CardContent>
@@ -367,7 +377,7 @@ export default function PerfilPage() {
                 disabled={signingOut}
               >
                 {signingOut ? <Spinner className="mr-2" /> : <LogOut className="w-4 h-4 mr-2" />}
-                {signingOut ? 'Saindo...' : 'Sair da Conta'}
+                {signingOut ? 'Saindo...' : 'Sair da conta'}
               </Button>
             </CardContent>
           </Card>

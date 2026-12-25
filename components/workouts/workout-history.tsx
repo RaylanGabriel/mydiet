@@ -54,7 +54,7 @@ export function WorkoutHistory() {
           <li key={session.id} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-card-foreground">{session.workout_nome}</p>
-              <p className="text-xs capitalize text-muted-foreground">
+              <p className="text-xs first-letter:uppercase text-muted-foreground">
                 {dateFormatter.format(new Date(session.iniciado_em))}
               </p>
             </div>

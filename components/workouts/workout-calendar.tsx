@@ -70,7 +70,7 @@ export function WorkoutCalendar() {
           <Button variant="ghost" size="icon" aria-label="Mês anterior" onClick={() => changeMonth(-1)}>
             <ChevronLeft className="h-5 w-5" />
           </Button>
-          <p className="font-semibold capitalize text-card-foreground" aria-live="polite">
+          <p className="font-semibold first-letter:uppercase text-card-foreground" aria-live="polite">
             {MONTH_FORMATTER.format(new Date(cursor.year, cursor.month, 1))}
           </p>
           <Button
@@ -144,7 +144,7 @@ export function WorkoutCalendar() {
 
         {selectedDay !== null && !isLoading && (
           <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <p className="text-sm font-medium capitalize text-card-foreground">
+            <p className="text-sm font-medium first-letter:uppercase text-card-foreground">
               {DAY_FORMATTER.format(new Date(cursor.year, cursor.month, selectedDay))}
             </p>
             {selectedSessions.length === 0 ? (

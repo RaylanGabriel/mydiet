@@ -1,10 +1,11 @@
 'use client'
 
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR, { mutate as globalMutate, useSWRConfig } from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { getUserId } from '@/lib/supabase/get-user-id'
 import type { Exercise, Workout, WorkoutExercise, WorkoutSession, WorkoutSessionSet } from '@/lib/workout-types'
 import type { PlanWorkout } from '@/lib/fitness-plan'
+import { clearActiveWorkout } from '@/lib/active-workout'
 import { exerciseKind } from '@/lib/exercise-kind'
 
 const COVER_BUCKET = 'workout-covers'
@@ -179,8 +180,16 @@ export function useWorkouts() {
   return { workouts: data ?? [], error, isLoading, mutate, createWorkout, createFromPlan }
 }
 
-export function useWorkout(id: string) {
-  const { data, error, isLoading, mutate } = useSWR(['workout', id], () => fetchWorkout(id))
+/**
+ * `usarLista` mostra na hora o treino que já veio na lista, enquanto a versão
+ * atual carrega. A tela de execução não usa, porque remontaria as séries.
+ */
+export function useWorkout(id: string, { usarLista = false } = {}) {
+  const { cache } = useSWRConfig()
+  const daLista = usarLista
+    ? (cache.get('workouts')?.data as Workout[] | undefined)?.find((workout) => workout.id === id)
+    : undefined
+  const { data, error, isLoading, mutate } = useSWR(['workout', id], () => fetchWorkout(id), { fallbackData: daLista })
 
   const updateWorkout = async (
     updates: Partial<Pick<Workout, 'nome' | 'descricao' | 'dias_semana' | 'capa_url'>>,
@@ -218,6 +227,13 @@ export function useWorkout(id: string) {
     const supabase = createClient()
     const { error: deleteError } = await supabase.from('workouts').delete().eq('id', id)
     if (deleteError) throw deleteError
+    clearActiveWorkout(id)
+    try {
+      localStorage.removeItem(`treino-em-andamento-${id}`)
+    } catch {
+      // Sem armazenamento local não há progresso para apagar
+    }
+    await globalMutate('workouts')
   }
 
   const addExercise = async (exercise: Exercise) => {

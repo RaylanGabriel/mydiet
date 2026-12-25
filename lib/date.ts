@@ -23,13 +23,21 @@ export function addDays(value: string, days: number): string {
   return toLocalDateString(date)
 }
 
-const weekdays = ['Domingo', 'Segunda', 'Terca', 'Quarta', 'Quinta', 'Sexta', 'Sabado']
+const weekdays = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 
 /** Rótulo amigável: "Hoje", "Ontem" ou o dia da semana. */
 export function formatDayLabel(value: string, today: string = toLocalDateString()): string {
   if (value === today) return 'Hoje'
   if (value === addDays(today, -1)) return 'Ontem'
   return weekdays[parseLocalDate(value).getDay()]
+}
+
+const dataCompleta = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
+
+/** Data por extenso: "Quinta-feira, 24 de dezembro". */
+export function formatFullDate(value: string): string {
+  const text = dataCompleta.format(parseLocalDate(value))
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /** Data curta: "6/11" (ou "6/11/2025" se for de outro ano). */

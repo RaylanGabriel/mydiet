@@ -184,6 +184,8 @@ html.dark[data-color='rosa'] {
 }
 
 @theme inline {
+  /* Curva única do app: responde rápido e assenta devagar */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --font-sans: 'Geist', 'Geist Fallback', system-ui, sans-serif;
   --font-mono: 'Geist Mono', 'Geist Mono Fallback', monospace;
   --color-background: var(--background);
@@ -246,6 +248,149 @@ html.dark[data-color='rosa'] {
   }
   .h-safe-top {
     height: env(safe-area-inset-top);
+  }
+}
+
+/* ==========================================================================
+   Movimento. Regras: até 300 ms, só transform/opacity, e nada que se repete o dia
+   todo (abas, digitação, gráficos) anima.
+   ========================================================================== */
+
+/* Encolhe de leve ao toque, para confirmar que o app ouviu */
+.toque {
+  transition:
+    scale 160ms var(--ease-out),
+    background-color 160ms,
+    color 160ms;
+}
+.toque:active {
+  scale: 0.97;
+}
+
+@keyframes surgir {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes entrar-lado {
+  from {
+    opacity: 0;
+    transform: translateX(var(--de, 0));
+  }
+}
+@keyframes subir {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes estourar {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes confete {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) rotate(var(--giro));
+  }
+}
+
+.anim-surgir {
+  animation: surgir 200ms var(--ease-out) backwards;
+}
+.anim-dia-proximo {
+  --de: 24px;
+  animation: entrar-lado 200ms var(--ease-out) backwards;
+}
+.anim-dia-anterior {
+  --de: -24px;
+  animation: entrar-lado 200ms var(--ease-out) backwards;
+}
+/* Entrada em sequência: --i é a posição do elemento */
+.anim-subir {
+  animation: subir 300ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+.anim-estourar {
+  animation: estourar 450ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+.confete {
+  animation: confete 1100ms cubic-bezier(0.16, 0.8, 0.4, 1) 120ms both;
+}
+
+/* Abre e fecha até a altura real do conteúdo (o filho precisa de min-h-0 e overflow-hidden) */
+.sanfona {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+.sanfona[data-aberta='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* Capa do treino: cresce da lista até a ficha */
+::view-transition-group(.capa) {
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-image-pair(.capa) {
+  overflow: clip;
+  border-radius: 1rem;
+}
+/* Sem o clip, o cover pinta a imagem para fora da caixa durante a animação */
+::view-transition-old(.capa),
+::view-transition-new(.capa) {
+  height: 100%;
+  object-fit: cover;
+  overflow: clip;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+/* A barra de navegação não pisca durante a transição */
+::view-transition-group(barra-nav) {
+  animation: none;
+  z-index: 100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toque:active,
+  [data-slot='button']:active {
+    scale: none;
+  }
+  .anim-dia-proximo,
+  .anim-dia-anterior,
+  .anim-subir,
+  .anim-estourar {
+    animation: surgir 200ms ease-out backwards;
+  }
+  .confete {
+    display: none;
+  }
+  .sanfona {
+    transition: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto !important;
   }
 }
 
