@@ -11,13 +11,28 @@ import { cn } from '@/lib/utils'
 
 interface TrainingPlanCardProps {
   plan: TrainingPlan
+  /** Os treinos deste plano já estão na lista do usuário */
+  jaCriados: boolean
+  /** Ainda não se sabe se os treinos já existem */
+  carregando: boolean
   /** Retorna os nomes de exercícios que não existem na biblioteca e foram ignorados */
   onCreate: () => Promise<string[] | void>
 }
 
-export function TrainingPlanCard({ plan, onCreate }: TrainingPlanCardProps) {
+export function TrainingPlanCard({ plan, jaCriados, carregando, onCreate }: TrainingPlanCardProps) {
   const [status, setStatus] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
   const [missing, setMissing] = useState<string[]>([])
+
+  const criar = async () => {
+    setStatus('busy')
+    try {
+      const result = await onCreate()
+      setMissing(result ?? [])
+      setStatus('done')
+    } catch {
+      setStatus('error')
+    }
+  }
 
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4" aria-labelledby="treino-title">
@@ -132,20 +147,20 @@ export function TrainingPlanCard({ plan, onCreate }: TrainingPlanCardProps) {
             Treinos criados. Ver meus treinos
           </Link>
         </Button>
+      ) : jaCriados && status !== 'busy' ? (
+        <div className="flex flex-col gap-2">
+          <Button asChild variant="secondary">
+            <Link href="/treinos">
+              <Check className="h-4 w-4" />
+              Você já criou estes treinos. Ver
+            </Link>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={criar}>
+            Criar outra cópia
+          </Button>
+        </div>
       ) : (
-        <Button
-          disabled={status === 'busy'}
-          onClick={async () => {
-            setStatus('busy')
-            try {
-              const result = await onCreate()
-              setMissing(result ?? [])
-              setStatus('done')
-            } catch {
-              setStatus('error')
-            }
-          }}
-        >
+        <Button disabled={status === 'busy' || carregando} onClick={criar}>
           {status === 'busy' && <Spinner className="h-4 w-4" />}
           Criar estes treinos no app
         </Button>

@@ -8,8 +8,10 @@ import { MealTimeline } from '@/components/meal-timeline'
 import { WaterTracker } from '@/components/water-tracker'
 import { useMeals } from '@/hooks/use-meals'
 import { useProfile } from '@/hooks/use-profile'
+import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { toast } from 'sonner'
 import { Calendar, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { addDays, formatDayLabel, formatShortDate, toLocalDateString } from '@/lib/date'
 
@@ -63,8 +65,22 @@ function Dashboard() {
     }
   }, [])
 
-  const { meals, totals, isLoading: mealsLoading, toggleMealComplete, selectFoodOption, deleteMeal } = useMeals(selectedDate)
-  const { profile, isLoading: profileLoading } = useProfile()
+  const {
+    meals,
+    totals,
+    isLoading: mealsLoading,
+    error: mealsError,
+    mutate: reloadMeals,
+    toggleMealComplete,
+    selectFoodOption,
+    deleteMeal,
+  } = useMeals(selectedDate)
+  const { profile, isLoading: profileLoading, error: profileError, mutate: reloadProfile } = useProfile()
+
+  const avisaFalha = (titulo: string) => (error: unknown) => {
+    console.error(titulo, error)
+    toast.error(titulo, { description: 'Verifique sua conexão e tente novamente.' })
+  }
 
   const isToday = selectedDate === today
   const dayLabel = formatDayLabel(selectedDate, today)
@@ -82,8 +98,29 @@ function Dashboard() {
     )
   }
 
+  // Sem os dados, zeros e a meta padrão pareceriam reais
+  const semDados = (mealsError && meals.length === 0) || (profileError && !profile)
+
   return (
     <div className="flex-1 flex flex-col">
+      {semDados ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 pb-24 text-center" role="alert">
+          <div>
+            <p className="font-medium text-foreground">Não foi possível carregar {isToday ? 'seu dia' : shortDate}</p>
+            <p className="text-sm text-muted-foreground">O que você registrou continua salvo. Verifique sua conexão.</p>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void reloadMeals()
+              void reloadProfile()
+            }}
+          >
+            Tentar de novo
+          </Button>
+        </main>
+      ) : (
+      <>
       <CalorieHeader
         label={`${dayLabel}, ${shortDate}`}
         consumed={totals.calorias}
@@ -96,8 +133,7 @@ function Dashboard() {
       {/* pb-24 deixa espaço para as setas flutuantes não cobrirem o último card */}
       <main className="flex-1 px-4 pt-6 pb-24">
         <div className="max-w-lg mx-auto space-y-6">
-          {/* key força recarregar o consumo de água ao trocar de dia */}
-          <WaterTracker key={selectedDate} date={selectedDate} metaAgua={profile?.meta_agua_ml || 2500}
+          <WaterTracker date={selectedDate} metaAgua={profile?.meta_agua_ml || 2500}
             mlPorCopo={profile?.agua_por_copo_ml || 250}
           />
 
@@ -140,14 +176,20 @@ function Dashboard() {
             ) : (
               <MealTimeline
                 meals={meals}
-                onToggleComplete={toggleMealComplete}
-                onSelectOption={selectFoodOption}
+                onToggleComplete={(id, concluida) =>
+                  toggleMealComplete(id, concluida).catch(avisaFalha('Não foi possível atualizar a refeição'))
+                }
+                onSelectOption={(itemId, optionId) =>
+                  selectFoodOption(itemId, optionId).catch(avisaFalha('Não foi possível trocar o alimento'))
+                }
                 onDelete={deleteMeal}
               />
             )}
           </div>
         </div>
       </main>
+      </>
+      )}
 
       {/* Navegação entre dias: setas nos cantos inferiores, acima da barra de navegação */}
       <div

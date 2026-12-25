@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { createClient } from '@/lib/supabase/client'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { quantityRatio } from '@/lib/quantity'
 import { cn } from '@/lib/utils'
 import type { CommonFood } from '@/lib/types'
 
@@ -46,35 +47,42 @@ const normalize = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** Primeiro número da quantidade ("150g" → 150, "1 unidade" → 1). Sem número, vale 100. */
-export function parseQuantityToGrams(qty: string): number {
-  const match = qty.replace(',', '.').match(/(\d+(?:\.\d+)?)/)
-  return match ? parseFloat(match[1]) : 100
-}
+type Macros = Pick<CommonFood, 'calorias' | 'proteina' | 'carboidratos' | 'gordura'>
+
+/** Os valores dos alimentos valem para 100 g (ou 100 ml), salvo quando `base_quantidade` diz outra coisa. */
+const BASE_PADRAO = '100g'
 
 /**
- * Reconstrói a base "por 100" de um item salvo a partir dos valores e da
- * quantidade dele, para recalcular quando a quantidade mudar.
+ * Macros do alimento para a quantidade digitada. Null se ainda não há número
+ * (a pessoa está digitando). Quando a unidade não dá para converter ("2 fatias"
+ * de um alimento por 100 g), usa a quantidade padrão em vez de tratar o número
+ * como gramas.
  */
-export function foodFromSavedItem(item: {
-  nome: string
-  quantidade: string
-  calorias: number
-  proteina: number
-  carboidratos: number
-  gordura: number
-}): CommonFood | null {
-  const q = parseQuantityToGrams(item.quantidade)
-  if (!item.nome.trim() || q <= 0) return null
-  const f = 100 / q
+function valuesFor(food: CommonFood, quantidade: string): Macros | null {
+  if (!/\d/.test(quantidade)) return null
+  const base = food.base_quantidade ?? BASE_PADRAO
+  const ratio = quantityRatio(base, quantidade) ?? quantityRatio(base, food.quantidade_padrao) ?? 1
+  const round1 = (n: number) => Math.round(n * ratio * 10) / 10
+  return {
+    calorias: Math.round(food.calorias * ratio),
+    proteina: round1(food.proteina),
+    carboidratos: round1(food.carboidratos),
+    gordura: round1(food.gordura),
+  }
+}
+
+/** Item já salvo como alimento de referência, para recalcular quando a quantidade mudar. */
+export function foodFromSavedItem(item: { nome: string; quantidade: string } & Macros): CommonFood | null {
+  if (!item.nome.trim()) return null
   return {
     id: `salvo-${item.nome}`,
     nome: item.nome,
     quantidade_padrao: item.quantidade,
-    calorias: item.calorias * f,
-    proteina: item.proteina * f,
-    carboidratos: item.carboidratos * f,
-    gordura: item.gordura * f,
+    base_quantidade: item.quantidade,
+    calorias: item.calorias,
+    proteina: item.proteina,
+    carboidratos: item.carboidratos,
+    gordura: item.gordura,
     categoria: '',
     source: 'supabase',
   }
@@ -159,24 +167,13 @@ export function FoodAutocomplete({
     setForceRemote(false)
   }, [debounced])
 
-  const calculateValues = (food: CommonFood, grams: number) => {
-    const multiplier = grams / 100
-    return {
-      calorias: Math.round(food.calorias * multiplier),
-      proteina: Math.round(food.proteina * multiplier * 10) / 10,
-      carboidratos: Math.round(food.carboidratos * multiplier * 10) / 10,
-      gordura: Math.round(food.gordura * multiplier * 10) / 10,
-    }
-  }
-
   useEffect(() => {
     if (skipFirstCalc.current) {
       skipFirstCalc.current = false
       return
     }
-    if (selectedFood && quantidade) {
-      onValuesChange(calculateValues(selectedFood, parseQuantityToGrams(quantidade)))
-    }
+    const values = selectedFood && valuesFor(selectedFood, quantidade)
+    if (values) onValuesChange(values)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quantidade, selectedFood])
 
@@ -234,7 +231,8 @@ export function FoodAutocomplete({
     setSelectedFood({ ...food, nome })
     onChange(nome)
     onQuantidadeChange(food.quantidade_padrao)
-    onValuesChange(calculateValues(food, parseQuantityToGrams(food.quantidade_padrao)))
+    const values = valuesFor(food, food.quantidade_padrao)
+    if (values) onValuesChange(values)
     setIsOpen(false)
   }
 

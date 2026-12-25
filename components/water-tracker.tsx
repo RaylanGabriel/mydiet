@@ -1,8 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
-import { getUserId } from '@/lib/supabase/get-user-id'
+import { toast } from 'sonner'
+import { useWater } from '@/hooks/use-water'
 import { cn } from '@/lib/utils'
 import { Minus, Plus, Droplets } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -16,61 +15,19 @@ interface WaterTrackerProps {
 
 export function WaterTracker({ date, metaAgua = 2500, mlPorCopo = 250 }: WaterTrackerProps) {
   const GLASS_ML = Math.max(50, mlPorCopo)
-  const [waterMl, setWaterMl] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const { waterMl, error, isLoading, setWater, retry } = useWater(date)
 
   const maxGlasses = Math.ceil(metaAgua / GLASS_ML)
   const glasses = Math.ceil(waterMl / GLASS_ML)
   const percentage = Math.min((waterMl / metaAgua) * 100, 100)
 
-  useEffect(() => {
-    let cancelled = false
-
-    const fetchWater = async () => {
-      try {
-        const userId = await getUserId()
-        if (!userId || cancelled) return
-
-        const { data } = await createClient()
-          .from('water_intake')
-          .select('quantidade_ml')
-          .eq('user_id', userId)
-          .eq('data', date)
-          .maybeSingle()
-
-        if (data && !cancelled) {
-          setWaterMl(data.quantidade_ml)
-        }
-      } catch (error) {
-        console.error('Erro ao carregar consumo de água:', error)
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-
-    fetchWater()
-    return () => {
-      cancelled = true
-    }
-  }, [date])
-
-  const updateWater = async (newMl: number) => {
+  const updateWater = (newMl: number) => {
     const clampedMl = Math.max(0, Math.min(newMl, maxGlasses * GLASS_ML))
-    setWaterMl(clampedMl)
-
-    const userId = await getUserId()
-    if (!userId) return
-
-    await createClient()
-      .from('water_intake')
-      .upsert({
-        user_id: userId,
-        data: date,
-        quantidade_ml: clampedMl,
-        updated_at: new Date().toISOString(),
-      }, {
-        onConflict: 'user_id,data'
-      })
+    setWater(clampedMl).catch((saveError) => {
+      console.error('Erro ao salvar consumo de água:', saveError)
+      // id fixo: vários toques seguidos geram um aviso só
+      toast.error('Não foi possível salvar a água', { id: 'agua', description: 'Verifique sua conexão e tente novamente.' })
+    })
   }
 
   const addGlass = () => updateWater(waterMl + GLASS_ML)
@@ -84,10 +41,22 @@ export function WaterTracker({ date, metaAgua = 2500, mlPorCopo = 250 }: WaterTr
     }
   }
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="bg-card/50 rounded-2xl p-4 animate-pulse">
         <div className="h-20 bg-muted rounded" />
+      </div>
+    )
+  }
+
+  // Sem o valor atual, um toque no + gravaria por cima do que já foi registrado
+  if (error) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4" role="alert">
+        <p className="text-sm text-muted-foreground">Não foi possível carregar o consumo de água.</p>
+        <Button variant="outline" size="sm" onClick={() => retry()}>
+          Tentar de novo
+        </Button>
       </div>
     )
   }

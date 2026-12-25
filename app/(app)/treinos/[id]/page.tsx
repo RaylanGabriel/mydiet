@@ -45,6 +45,11 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
   const [deleting, setDeleting] = useState(false)
   const emAndamento = useActiveWorkout()?.workoutId === id
 
+  const avisaFalha = (error: unknown) => {
+    console.error('Erro ao salvar o treino:', error)
+    toast.error('Não foi possível salvar a mudança', { description: 'Verifique sua conexão e tente novamente.' })
+  }
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -83,7 +88,7 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
             className="h-10 flex-1 border-transparent bg-transparent text-lg font-semibold shadow-none focus-visible:border-input"
             onBlur={(e) => {
               const nome = e.target.value.trim()
-              if (nome && nome !== workout.nome) updateWorkout({ nome })
+              if (nome && nome !== workout.nome) updateWorkout({ nome }).catch(avisaFalha)
             }}
           />
           <AlertDialog
@@ -145,7 +150,7 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
 
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium text-foreground">Dias da semana</span>
-            <DaysOfWeekPicker value={workout.dias_semana ?? []} onChange={(dias) => updateWorkout({ dias_semana: dias })} />
+            <DaysOfWeekPicker value={workout.dias_semana ?? []} onChange={(dias) => updateWorkout({ dias_semana: dias }).catch(avisaFalha)} />
           </div>
 
           <div className="flex items-center justify-between">
@@ -179,7 +184,7 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
                     isFirst={index === 0}
                     isLast={index === exercises.length - 1}
                     onUpdate={(updates) => updateExercise(we.id, updates)}
-                    onMove={(direction) => moveExercise(we.id, direction)}
+                    onMove={(direction) => moveExercise(we.id, direction).catch(avisaFalha)}
                     onRemove={() => removeExercise(we.id)}
                   />
                 </li>
@@ -217,8 +222,12 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
         onOpenChange={setPickerOpen}
         selectedIds={exercises.map((ex) => ex.exercise_id)}
         onSelect={async (exercise) => {
-          await addExercise(exercise)
-          setPickerOpen(false)
+          try {
+            await addExercise(exercise)
+            setPickerOpen(false)
+          } catch (error) {
+            avisaFalha(error)
+          }
         }}
       />
     </div>

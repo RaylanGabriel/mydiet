@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Check, Droplets, Flame, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { NutritionPlan } from '@/lib/fitness-plan'
@@ -82,6 +83,8 @@ export function NutritionPlanCard({ plan, applied, onApply }: NutritionPlanCardP
           setBusy(true)
           try {
             await onApply()
+          } catch {
+            toast.error('Não foi possível aplicar as metas', { description: 'Tente novamente em instantes.' })
           } finally {
             setBusy(false)
           }

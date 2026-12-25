@@ -9,7 +9,7 @@ import { NutritionPlanCard } from '@/components/plan/nutrition-plan-card'
 import { MealPlanCard } from '@/components/plan/meal-plan-card'
 import { TrainingPlanCard } from '@/components/plan/training-plan-card'
 import { useProfile } from '@/hooks/use-profile'
-import { useWorkouts } from '@/hooks/use-workouts'
+import { DESCRICAO_PLANO, nomeTreinoDoPlano, useWorkouts } from '@/hooks/use-workouts'
 import { useWeightGoal } from '@/hooks/use-weight-goal'
 import { WeightGoalCard } from '@/components/plan/weight-goal-card'
 import { WeightChartCard } from '@/components/plan/weight-chart-card'
@@ -27,13 +27,17 @@ import {
 
 export default function PlanoPage() {
   const { profile, isLoading, updateProfile } = useProfile()
-  const { createFromPlan } = useWorkouts()
+  const { workouts, isLoading: workoutsLoading, createFromPlan } = useWorkouts()
   const { logWeight } = useWeightGoal()
   const [editing, setEditing] = useState(false)
 
   const bodyData = useMemo(() => getBodyData(profile), [profile])
   const nutrition = useMemo(() => (bodyData ? calculateNutritionPlan(bodyData) : null), [bodyData])
   const training = useMemo(() => (bodyData ? calculateTrainingPlan(bodyData) : null), [bodyData])
+  const jaCriados = useMemo(() => {
+    const nomes = new Set(training?.workouts.map(nomeTreinoDoPlano))
+    return workouts.some((w) => w.descricao === DESCRICAO_PLANO && nomes.has(w.nome))
+  }, [training, workouts])
   const showForm = editing || !bodyData
 
   const changeObjetivos = async (objetivos: Objetivo[]) => {
@@ -185,7 +189,12 @@ export default function PlanoPage() {
                   }
                 />
                 <MealPlanCard plan={nutrition} />
-                <TrainingPlanCard plan={training} onCreate={() => createFromPlan(training.workouts)} />
+                <TrainingPlanCard
+                  plan={training}
+                  jaCriados={jaCriados}
+                  carregando={workoutsLoading}
+                  onCreate={() => createFromPlan(training.workouts)}
+                />
 
                 <details className="group rounded-2xl border border-border bg-card p-4">
                   <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-card-foreground">

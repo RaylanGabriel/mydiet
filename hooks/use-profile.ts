@@ -26,7 +26,7 @@ export function useProfile() {
 
   const updateProfile = async (updates: Partial<Profile>) => {
     const userId = await getUserId()
-    if (!userId) return
+    if (!userId) throw new Error('Sessão expirada')
 
     const { error: updateError } = await createClient()
       .from('profiles')

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { enterApp } from '@/lib/session'
 import { signUpAction } from './actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,7 +34,7 @@ export default function CadastroPage() {
     }
 
     const supabase = createClient()
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
     })
@@ -43,8 +44,7 @@ export default function CadastroPage() {
       return
     }
 
-    router.push('/dashboard')
-    router.refresh()
+    enterApp(data.user?.id)
   }
 
   return (
