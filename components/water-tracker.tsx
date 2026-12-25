@@ -1,10 +1,10 @@
 'use client'
 
 import { toast } from 'sonner'
+import { Check, Droplets, Minus, Plus } from 'lucide-react'
 import { useWater } from '@/hooks/use-water'
-import { cn } from '@/lib/utils'
-import { Minus, Plus, Droplets } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 
 interface WaterTrackerProps {
   date: string
@@ -13,41 +13,24 @@ interface WaterTrackerProps {
   mlPorCopo?: number
 }
 
+/** Só para barrar engano: ninguém bebe mais que isso em um dia */
+const MAX_ML = 15_000
+const fmt = (n: number) => n.toLocaleString('pt-BR')
+
 export function WaterTracker({ date, metaAgua = 2500, mlPorCopo = 250 }: WaterTrackerProps) {
-  const GLASS_ML = Math.max(50, mlPorCopo)
+  const passo = Math.max(50, mlPorCopo)
   const { waterMl, error, isLoading, setWater, retry } = useWater(date)
+  const bateu = waterMl >= metaAgua
 
-  const maxGlasses = Math.ceil(metaAgua / GLASS_ML)
-  const glasses = Math.ceil(waterMl / GLASS_ML)
-  const percentage = Math.min((waterMl / metaAgua) * 100, 100)
-
-  const updateWater = (newMl: number) => {
-    const clampedMl = Math.max(0, Math.min(newMl, maxGlasses * GLASS_ML))
-    setWater(clampedMl).catch((saveError) => {
+  const updateWater = (ml: number) => {
+    setWater(Math.max(0, Math.min(ml, MAX_ML))).catch((saveError) => {
       console.error('Erro ao salvar consumo de água:', saveError)
       // id fixo: vários toques seguidos geram um aviso só
       toast.error('Não foi possível salvar a água', { id: 'agua', description: 'Verifique sua conexão e tente novamente.' })
     })
   }
 
-  const addGlass = () => updateWater(waterMl + GLASS_ML)
-  const removeGlass = () => updateWater(waterMl - GLASS_ML)
-  const toggleGlass = (index: number) => {
-    const targetMl = (index + 1) * GLASS_ML
-    if (waterMl >= targetMl) {
-      updateWater(index * GLASS_ML)
-    } else {
-      updateWater(targetMl)
-    }
-  }
-
-  if (isLoading) {
-    return (
-      <div className="bg-card/50 rounded-2xl p-4 animate-pulse">
-        <div className="h-20 bg-muted rounded" />
-      </div>
-    )
-  }
+  if (isLoading) return <Skeleton className="h-[104px] rounded-2xl" />
 
   // Sem o valor atual, um toque no + gravaria por cima do que já foi registrado
   if (error) {
@@ -62,80 +45,46 @@ export function WaterTracker({ date, metaAgua = 2500, mlPorCopo = 250 }: WaterTr
   }
 
   return (
-    <div className="bg-card border border-border rounded-2xl p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Droplets className="w-5 h-5 text-blue-500" />
-          <span className="font-semibold text-sm">Agua</span>
+    <section aria-label="Água" className="rounded-2xl border border-border bg-card p-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            {bateu ? (
+              <Check className="size-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            ) : (
+              <Droplets className="size-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            )}
+            {bateu ? 'Meta de água batida' : 'Água'}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground" aria-live="polite">
+            <strong className="text-xl font-bold tabular-nums text-foreground">{fmt(waterMl)}</strong> / {fmt(metaAgua)} ml
+          </p>
         </div>
-        <span className="text-xs text-muted-foreground">
-          {waterMl}ml / {metaAgua}ml
-        </span>
+        <button
+          type="button"
+          onClick={() => updateWater(waterMl - passo)}
+          disabled={waterMl === 0}
+          aria-label={`Remover ${passo} ml`}
+          className="toque flex size-11 items-center justify-center rounded-full bg-muted text-foreground disabled:pointer-events-none disabled:opacity-40"
+        >
+          <Minus className="size-5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => updateWater(waterMl + passo)}
+          aria-label={`Adicionar ${passo} ml`}
+          className="toque flex h-11 items-center gap-1 rounded-full bg-blue-600 pr-4 pl-3 text-sm font-semibold tabular-nums text-white"
+        >
+          <Plus className="size-5" aria-hidden="true" />
+          {fmt(passo)} ml
+        </button>
       </div>
-
-      {/* Progress bar */}
-      <div className="h-2 bg-muted rounded-full overflow-hidden mb-4">
-        <div 
-          className="h-full bg-blue-500 transition-all duration-300 rounded-full"
-          style={{ width: `${percentage}%` }}
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-blue-500/15">
+        <div
+          className="h-full origin-left rounded-full bg-blue-500 transition-transform duration-300 ease-out"
+          style={{ transform: `scaleX(${Math.min(waterMl / metaAgua, 1)})` }}
         />
       </div>
-
-      {/* Glasses grid */}
-      <div className="flex items-center justify-center flex-wrap gap-1 mb-3">
-        {Array.from({ length: maxGlasses }).map((_, i) => {
-          const isFilled = i < glasses
-          return (
-            <button
-              key={i}
-              type="button"
-              onClick={() => toggleGlass(i)}
-              className={cn(
-                "w-7 h-9 rounded-b-lg rounded-t-sm border-2 transition-all relative overflow-hidden",
-                isFilled 
-                  ? "border-blue-500 bg-blue-500/20" 
-                  : "border-muted-foreground/30 bg-transparent hover:border-blue-300"
-              )}
-              title={`${(i + 1) * GLASS_ML}ml`}
-            >
-              {isFilled && (
-                <div 
-                  className="absolute bottom-0 left-0 right-0 bg-blue-500 transition-all"
-                  style={{ height: '70%' }}
-                />
-              )}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Controls */}
-      <div className="flex items-center justify-center gap-4">
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={removeGlass}
-          disabled={waterMl === 0}
-          className="h-8 w-8 p-0"
-        >
-          <Minus className="w-4 h-4" />
-        </Button>
-        <span className="text-sm font-medium min-w-[80px] text-center">
-          {glasses} {glasses === 1 ? 'copo' : 'copos'}
-          <span className="block text-xs font-normal text-muted-foreground">
-            {GLASS_ML}ml cada
-          </span>
-        </span>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={addGlass}
-          disabled={glasses >= maxGlasses}
-          className="h-8 w-8 p-0"
-        >
-          <Plus className="w-4 h-4" />
-        </Button>
-      </div>
-    </div>
+    </section>
   )
 }

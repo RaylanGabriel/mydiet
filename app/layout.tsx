@@ -37,8 +37,6 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: 'cover',
 }
 
@@ -48,7 +46,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="pt-BR" className="bg-background" data-color={DEFAULT_COLOR} suppressHydrationWarning>
+    <html lang="pt-BR" className="bg-background" data-color={DEFAULT_COLOR} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         {/* Aplica a cor de tema salva antes da pintura (evita piscar verde) */}
         <script dangerouslySetInnerHTML={{ __html: COLOR_INIT_SCRIPT }} />

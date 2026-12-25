@@ -1,30 +1,27 @@
 'use client'
 
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { CalorieHeader } from '@/components/calorie-header'
+import { DaySummary } from '@/components/day-summary'
 import { MealTimeline } from '@/components/meal-timeline'
 import { WaterTracker } from '@/components/water-tracker'
+import { WeekStrip } from '@/components/week-strip'
+import { Reveal } from '@/components/reveal'
 import { useMeals } from '@/hooks/use-meals'
 import { useProfile } from '@/hooks/use-profile'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
-import { Calendar, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { addDays, formatDayLabel, formatShortDate, toLocalDateString } from '@/lib/date'
+import { Plus, Utensils } from 'lucide-react'
+import { formatShortDate, toLocalDateString } from '@/lib/date'
+import { calculateNutritionPlan, getBodyData } from '@/lib/fitness-plan'
+import { cn } from '@/lib/utils'
 
 export default function DashboardPage() {
   // useSearchParams precisa de Suspense no App Router
   return (
-    <Suspense
-      fallback={
-        <div className="flex-1 flex items-center justify-center">
-          <Spinner className="w-8 h-8" />
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardSkeleton />}>
       <Dashboard />
     </Suspense>
   )
@@ -83,28 +80,38 @@ function Dashboard() {
   }
 
   const isToday = selectedDate === today
-  const dayLabel = formatDayLabel(selectedDate, today)
   const shortDate = formatShortDate(selectedDate, today)
 
-  const goPrevious = () => setSelectedDate((d) => addDays(d, -1))
-  const goNext = () => setSelectedDate((d) => (d >= today ? d : addDays(d, 1)))
-  const goToday = () => setSelectedDate(today)
-
-  if (profileLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <Spinner className="w-8 h-8" />
-      </div>
-    )
+  // O conteúdo entra do lado do dia escolhido: anterior vem da esquerda, seguinte da direita
+  const [direcao, setDirecao] = useState<'proximo' | 'anterior' | null>(null)
+  const selecionarDia = (data: string) => {
+    if (data === selectedDate) return
+    setDirecao(data > selectedDate ? 'proximo' : 'anterior')
+    setSelectedDate(data)
   }
+
+  const metaCalorias = profile?.meta_calorias_diarias || 2000
+  const macroGoals = useMemo(() => {
+    const corpo = getBodyData(profile)
+    if (!corpo) return null
+    // A proteína segue o peso corporal; carboidrato e gordura dividem o que sobra da meta de calorias
+    const plano = calculateNutritionPlan(corpo)
+    const kcalProteina = plano.proteina_g * 4
+    const fator = Math.max(0, metaCalorias - kcalProteina) / Math.max(1, plano.calorias - kcalProteina)
+    return { proteina: plano.proteina_g, carboidratos: plano.carboidratos_g * fator, gordura: plano.gordura_g * fator }
+  }, [profile, metaCalorias])
+
+  if (profileLoading) return <DashboardSkeleton />
 
   // Sem os dados, zeros e a meta padrão pareceriam reais
   const semDados = (mealsError && meals.length === 0) || (profileError && !profile)
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="flex flex-1 flex-col">
+      <WeekStrip selected={selectedDate} today={today} onSelect={selecionarDia} />
+
       {semDados ? (
-        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 pb-24 text-center" role="alert">
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center" role="alert">
           <div>
             <p className="font-medium text-foreground">Não foi possível carregar {isToday ? 'seu dia' : shortDate}</p>
             <p className="text-sm text-muted-foreground">O que você registrou continua salvo. Verifique sua conexão.</p>
@@ -120,113 +127,103 @@ function Dashboard() {
           </Button>
         </main>
       ) : (
-      <>
-      <CalorieHeader
-        label={`${dayLabel}, ${shortDate}`}
-        consumed={totals.calorias}
-        goal={profile?.meta_calorias_diarias || 2000}
-        proteina={totals.proteina}
-        carboidratos={totals.carboidratos}
-        gordura={totals.gordura}
-      />
+        <main className="flex-1 overflow-x-clip px-4 pt-6 pb-8">
+          <div
+            key={selectedDate}
+            className={cn('mx-auto max-w-lg space-y-6', direcao && `anim-dia-${direcao}`)}
+          >
+            <DaySummary
+              consumed={totals.calorias}
+              goal={metaCalorias}
+              proteina={totals.proteina}
+              carboidratos={totals.carboidratos}
+              gordura={totals.gordura}
+              macroGoals={macroGoals}
+            />
 
-      {/* pb-24 deixa espaço para as setas flutuantes não cobrirem o último card */}
-      <main className="flex-1 px-4 pt-6 pb-24">
-        <div className="max-w-lg mx-auto space-y-6">
-          <WaterTracker date={selectedDate} metaAgua={profile?.meta_agua_ml || 2500}
-            mlPorCopo={profile?.agua_por_copo_ml || 250}
-          />
+            <WaterTracker
+              date={selectedDate}
+              metaAgua={profile?.meta_agua_ml || 2500}
+              mlPorCopo={profile?.agua_por_copo_ml || 250}
+            />
 
-          <div>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">
-                {isToday ? 'Refeições de Hoje' : `Refeições de ${dayLabel === 'Ontem' ? 'Ontem' : shortDate}`}
-              </h2>
-              {!isToday && (
-                <Link
-                  href={`/adicionar?data=${selectedDate}`}
-                  className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-muted"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Adicionar
-                </Link>
-              )}
-            </div>
-
-            {mealsLoading ? (
-              <div className="flex justify-center py-10">
-                <Spinner className="w-6 h-6" />
+            <section aria-labelledby="refeicoes-title">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 id="refeicoes-title" className="text-lg font-semibold">
+                  Refeições
+                </h2>
+                <Button asChild size="sm" variant="secondary" className="h-10 rounded-full px-4">
+                  <Link href={isToday ? '/adicionar' : `/adicionar?data=${selectedDate}`}>
+                    <Plus className="size-4" aria-hidden="true" />
+                    Adicionar
+                  </Link>
+                </Button>
               </div>
-            ) : meals.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Calendar className="w-10 h-10" />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    {isToday ? 'Nenhuma refeicao cadastrada' : 'Nenhuma refeicao registrada'}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {isToday
-                      ? 'Adicione suas refeicoes do dia para comecar a acompanhar sua dieta.'
-                      : `Voce nao registrou refeicoes em ${shortDate}.`}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <MealTimeline
-                meals={meals}
-                onToggleComplete={(id, concluida) =>
-                  toggleMealComplete(id, concluida).catch(avisaFalha('Não foi possível atualizar a refeição'))
-                }
-                onSelectOption={(itemId, optionId) =>
-                  selectFoodOption(itemId, optionId).catch(avisaFalha('Não foi possível trocar o alimento'))
-                }
-                onDelete={deleteMeal}
-              />
-            )}
+
+              <Reveal loading={mealsLoading} skeleton={<MealsSkeleton />}>
+                {meals.length === 0 ? (
+                  <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-6 py-10 text-center">
+                    <Utensils className="size-8 text-muted-foreground" aria-hidden="true" />
+                    <div>
+                      <p className="font-medium text-foreground">
+                        {isToday ? 'Nenhuma refeição ainda' : 'Nenhuma refeição neste dia'}
+                      </p>
+                      <p className="text-sm text-pretty text-muted-foreground">
+                        {isToday
+                          ? 'Registre o que comeu para ver quanto falta para a meta.'
+                          : `Você não registrou refeições em ${shortDate}.`}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <MealTimeline
+                    meals={meals}
+                    onToggleComplete={(id, concluida) =>
+                      toggleMealComplete(id, concluida).catch(avisaFalha('Não foi possível atualizar a refeição'))
+                    }
+                    onSelectOption={(itemId, optionId) =>
+                      selectFoodOption(itemId, optionId).catch(avisaFalha('Não foi possível trocar o alimento'))
+                    }
+                    onDelete={deleteMeal}
+                  />
+                )}
+              </Reveal>
+            </section>
           </div>
-        </div>
-      </main>
-      </>
+        </main>
       )}
+    </div>
+  )
+}
 
-      {/* Navegação entre dias: setas nos cantos inferiores, acima da barra de navegação */}
-      <div
-        className="fixed inset-x-0 z-40 px-4 pointer-events-none"
-        style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom, 0px) + 0.75rem)' }}
-      >
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={goPrevious}
-            aria-label="Dia anterior"
-            className="pointer-events-auto h-12 w-12 rounded-full bg-card border border-border shadow-lg flex items-center justify-center text-foreground hover:bg-muted active:scale-95 transition"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
+function MealsSkeleton() {
+  return (
+    <div className="space-y-2.5">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-[70px] rounded-2xl" />
+      ))}
+    </div>
+  )
+}
 
-          {!isToday && (
-            <button
-              type="button"
-              onClick={goToday}
-              className="pointer-events-auto rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-medium shadow-lg active:scale-95 transition"
-            >
-              Voltar para hoje
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={goNext}
-            disabled={isToday}
-            aria-label="Proximo dia"
-            className="pointer-events-auto h-12 w-12 rounded-full bg-card border border-border shadow-lg flex items-center justify-center text-foreground hover:bg-muted active:scale-95 transition disabled:opacity-0 disabled:pointer-events-none"
-          >
-            <ChevronRight className="w-6 h-6" />
-          </button>
+/** Mesmas medidas da tela pronta, para nada pular quando os dados chegam */
+function DashboardSkeleton() {
+  return (
+    <div role="status" className="mx-auto w-full max-w-lg flex-1 px-4 pt-5">
+      <span className="sr-only">Carregando...</span>
+      <Skeleton className="h-8 w-24" />
+      <Skeleton className="mt-2 h-4 w-44" />
+      <Skeleton className="mt-3 h-15 rounded-2xl" />
+      <div className="mt-6 flex items-center gap-5">
+        <Skeleton className="size-[clamp(7.5rem,38vw,9.5rem)] shrink-0 rounded-full" />
+        <div className="flex-1 space-y-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-5" />
+          ))}
         </div>
       </div>
+      <Skeleton className="mt-6 mb-6 h-[104px] rounded-2xl" />
+      <MealsSkeleton />
     </div>
   )
 }

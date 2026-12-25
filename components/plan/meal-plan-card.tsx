@@ -144,7 +144,7 @@ export function MealPlanCard({ plan }: { plan: NutritionPlan }) {
               aria-checked={refeicoes === n}
               onClick={() => setRefeicoes(n)}
               className={cn(
-                'h-8 min-w-10 rounded-full px-3 text-sm font-semibold transition-colors',
+                'toque h-10 min-w-11 rounded-full px-3 text-sm font-semibold',
                 refeicoes === n ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -221,7 +221,7 @@ export function MealPlanCard({ plan }: { plan: NutritionPlan }) {
                             onClick={() => setAberto(expandido ? null : item.id)}
                             aria-expanded={expandido}
                             className={cn(
-                              'flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                              'toque flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium',
                               expandido
                                 ? 'border-primary bg-primary text-primary-foreground'
                                 : 'border-border text-muted-foreground hover:border-primary hover:text-primary',

@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from 'react'
 import { BookOpen, Pencil } from 'lucide-react'
+import { PageHeader } from '@/components/page-header'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
+import { Skeleton } from '@/components/ui/skeleton'
 import { BodyDataForm } from '@/components/plan/body-data-form'
 import { NutritionPlanCard } from '@/components/plan/nutrition-plan-card'
 import { MealPlanCard } from '@/components/plan/meal-plan-card'
@@ -87,8 +89,12 @@ export default function PlanoPage() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner className="h-8 w-8" />
+      <div role="status" className="mx-auto w-full max-w-lg flex-1 space-y-5 px-4 pt-6">
+        <span className="sr-only">Carregando...</span>
+        <Skeleton className="h-14 w-2/3" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-12 rounded-xl" />
+        <Skeleton className="h-72 rounded-2xl" />
       </div>
     )
   }
@@ -97,56 +103,23 @@ export default function PlanoPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="rounded-b-3xl bg-primary px-4 pb-6 pt-8">
-        <div className="mx-auto flex max-w-lg flex-col gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-primary-foreground">Seu plano</h1>
-              <p className="text-sm text-primary-foreground/70 text-pretty">
-                Dieta e treino calculados a partir dos seus dados e de estudos científicos.
-              </p>
-            </div>
-            {bodyData && !editing && (
-              <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
-                <Pencil className="h-4 w-4" />
-                Editar
-              </Button>
-            )}
-          </div>
-
-          {bodyData && nutrition && !editing && (
-            <dl className="grid grid-cols-3 gap-2">
-              {[
-                { label: 'Peso', value: `${bodyData.peso_kg.toString().replace('.', ',')} kg` },
-                { label: 'Altura', value: `${bodyData.altura_cm} cm` },
-                { label: 'IMC', value: nutrition.imc.toString().replace('.', ',') },
-              ].map((item) => (
-                <div key={item.label} className="flex flex-col rounded-xl bg-primary-foreground/10 px-2.5 py-2">
-                  <dt className="text-[11px] text-primary-foreground/70">{item.label}</dt>
-                  <dd className="truncate text-sm font-semibold text-primary-foreground">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {bodyData && nutrition && !editing && (
-            <p className="-mt-2 text-xs text-primary-foreground/70">Classificação OMS: {nutrition.imcClassificacao}</p>
-          )}
-          {bodyData && nutrition && !editing && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-primary-foreground/70">Objetivos:</span>
-              {objetivoLabels.map((label) => (
-                <span
-                  key={label}
-                  className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-xs font-semibold text-primary-foreground"
-                >
-                  {label}
-                </span>
-              ))}
-              <span className="text-xs text-primary-foreground/70">· {nutrition.estrategia}</span>
-            </div>
-          )}
-        </div>
-      </header>
+      <PageHeader
+        title="Seu plano"
+        subtitle={
+          bodyData && nutrition && !editing
+            ? nutrition.estrategia
+            : 'Dieta e treino calculados a partir dos seus dados e de estudos científicos.'
+        }
+        action={
+          bodyData &&
+          !editing && (
+            <Button variant="secondary" className="h-10 rounded-full px-4" onClick={() => setEditing(true)}>
+              <Pencil className="h-4 w-4" />
+              Editar
+            </Button>
+          )
+        }
+      />
 
       <main className="flex-1 px-4 py-6">
         <div className="mx-auto flex max-w-lg flex-col gap-5">
@@ -170,6 +143,27 @@ export default function PlanoPage() {
             nutrition &&
             training && (
               <>
+                <dl className="grid grid-cols-3 divide-x divide-border text-center">
+                  {[
+                    { label: 'Peso', value: `${bodyData.peso_kg.toString().replace('.', ',')} kg` },
+                    { label: 'Altura', value: `${bodyData.altura_cm} cm` },
+                    { label: `IMC, ${nutrition.imcClassificacao.toLowerCase()}`, value: nutrition.imc.toString().replace('.', ',') },
+                  ].map((item) => (
+                    <div key={item.label} className="flex flex-col-reverse justify-end px-2">
+                      <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                      <dd className="text-lg font-bold tabular-nums text-foreground">{item.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <Tabs defaultValue="dieta" className="gap-5">
+                  <TabsList className="grid h-12 w-full grid-cols-3 rounded-xl p-1">
+                    <TabsTrigger value="dieta" className="rounded-lg">Dieta</TabsTrigger>
+                    <TabsTrigger value="treino" className="rounded-lg">Treino</TabsTrigger>
+                    <TabsTrigger value="peso" className="rounded-lg">Peso</TabsTrigger>
+                  </TabsList>
+
+                <TabsContent value="peso" className="flex flex-col gap-5">
                 <WeightGoalCard
                   bodyData={bodyData}
                   onChangeObjetivos={changeObjetivos}
@@ -179,6 +173,9 @@ export default function PlanoPage() {
                   }}
                 />
                 <WeightChartCard />
+                </TabsContent>
+
+                <TabsContent value="dieta" className="flex flex-col gap-5">
                 <NutritionPlanCard
                   plan={nutrition}
                   applied={
@@ -189,12 +186,17 @@ export default function PlanoPage() {
                   }
                 />
                 <MealPlanCard plan={nutrition} />
+                </TabsContent>
+
+                <TabsContent value="treino">
                 <TrainingPlanCard
                   plan={training}
                   jaCriados={jaCriados}
                   carregando={workoutsLoading}
                   onCreate={() => createFromPlan(training.workouts)}
                 />
+                </TabsContent>
+                </Tabs>
 
                 <details className="group rounded-2xl border border-border bg-card p-4">
                   <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-card-foreground">

@@ -7,15 +7,17 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { COVER_PRESETS } from '@/lib/workout-types'
 import { cn } from '@/lib/utils'
+import { WorkoutCover } from '@/components/workouts/workout-cover'
 
 interface CoverPickerProps {
+  workoutId: string
   workoutName: string
   coverUrl: string | null
   onUpload: (file: File) => Promise<void>
   onSelectPreset: (url: string | null) => Promise<void>
 }
 
-export function CoverPicker({ workoutName, coverUrl, onUpload, onSelectPreset }: CoverPickerProps) {
+export function CoverPicker({ workoutId, workoutName, coverUrl, onUpload, onSelectPreset }: CoverPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -44,8 +46,7 @@ export function CoverPicker({ workoutName, coverUrl, onUpload, onSelectPreset }:
     <div className="flex flex-col gap-2">
       <div className="relative aspect-[16/7] overflow-hidden rounded-2xl border border-border bg-muted">
         {coverUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={coverUrl} alt={`Capa do ${workoutName}`} className="h-full w-full object-cover" />
+          <WorkoutCover workoutId={workoutId} url={coverUrl} alt={`Capa do ${workoutName}`} />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-muted-foreground">
             <ImageIcon className="h-8 w-8" aria-hidden="true" />

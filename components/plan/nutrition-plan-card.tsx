@@ -18,8 +18,8 @@ export function NutritionPlanCard({ plan, applied, onApply }: NutritionPlanCardP
 
   const macros = [
     { label: 'Proteína', grams: plan.proteina_g, kcal: plan.proteina_g * 4, className: 'bg-primary' },
-    { label: 'Carboidratos', grams: plan.carboidratos_g, kcal: plan.carboidratos_g * 4, className: 'bg-chart-2' },
-    { label: 'Gorduras', grams: plan.gordura_g, kcal: plan.gordura_g * 9, className: 'bg-chart-3' },
+    { label: 'Carbo', grams: plan.carboidratos_g, kcal: plan.carboidratos_g * 4, className: 'bg-chart-2' },
+    { label: 'Gordura', grams: plan.gordura_g, kcal: plan.gordura_g * 9, className: 'bg-chart-3' },
   ]
   const totalKcal = macros.reduce((s, m) => s + m.kcal, 0) || 1
 
@@ -36,11 +36,11 @@ export function NutritionPlanCard({ plan, applied, onApply }: NutritionPlanCardP
 
       <div className="flex items-end gap-2">
         <Flame className="mb-1.5 h-6 w-6 text-primary" aria-hidden="true" />
-        <span className="text-4xl font-bold tracking-tight text-card-foreground">{plan.calorias}</span>
+        <span className="text-4xl font-bold tracking-tight text-card-foreground">{plan.calorias.toLocaleString('pt-BR')}</span>
         <span className="mb-1 text-sm text-muted-foreground">kcal / dia</span>
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">
-        Metabolismo basal {plan.bmr} kcal · Gasto diário estimado {plan.tdee} kcal
+        Metabolismo basal {plan.bmr.toLocaleString('pt-BR')} kcal · Gasto diário estimado {plan.tdee.toLocaleString('pt-BR')} kcal
       </p>
 
       {plan.avisos.length > 0 && (
@@ -64,7 +64,7 @@ export function NutritionPlanCard({ plan, applied, onApply }: NutritionPlanCardP
           {macros.map((m) => (
             <div key={m.label} className="flex flex-col rounded-xl bg-muted px-3 py-2">
               <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className={`h-2 w-2 rounded-full ${m.className}`} aria-hidden="true" />
+                <span className={`h-2 w-2 shrink-0 rounded-full ${m.className}`} aria-hidden="true" />
                 {m.label}
               </dt>
               <dd className="text-lg font-bold text-foreground">{m.grams} g</dd>
@@ -74,7 +74,7 @@ export function NutritionPlanCard({ plan, applied, onApply }: NutritionPlanCardP
       </div>
 
       <div className="flex items-center gap-2 rounded-xl bg-muted px-3 py-2.5 text-sm text-foreground">
-        <Droplets className="h-4 w-4 text-chart-2" aria-hidden="true" />
+        <Droplets className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
         Água: <strong>{(plan.agua_ml / 1000).toFixed(2).replace('.', ',')} L</strong> por dia
       </div>
 

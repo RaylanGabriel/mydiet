@@ -19,9 +19,9 @@ export default function AuthErrorPage() {
             <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center mx-auto mb-4">
               <AlertCircle className="w-6 h-6 text-destructive" />
             </div>
-            <CardTitle className="text-xl">Erro de autenticacao</CardTitle>
+            <CardTitle className="text-xl">Erro de autenticação</CardTitle>
             <CardDescription>
-              Ocorreu um erro durante a autenticacao. Por favor, tente novamente.
+              Ocorreu um erro durante a autenticação. Por favor, tente novamente.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">

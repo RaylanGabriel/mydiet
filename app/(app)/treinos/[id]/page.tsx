@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Clock, Play, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useWorkout } from '@/hooks/use-workouts'
 import { ExercisePicker } from '@/components/workouts/exercise-picker'
@@ -39,7 +40,7 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
     updateExercise,
     moveExercise,
     removeExercise,
-  } = useWorkout(id)
+  } = useWorkout(id, { usarLista: true })
   const [pickerOpen, setPickerOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -50,10 +51,14 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
     toast.error('Não foi possível salvar a mudança', { description: 'Verifique sua conexão e tente novamente.' })
   }
 
-  if (isLoading) {
+  if (isLoading && !workout) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner className="h-8 w-8" />
+      <div role="status" className="mx-auto w-full max-w-lg flex-1 space-y-5 px-4 pt-3">
+        <span className="sr-only">Carregando...</span>
+        <Skeleton className="h-10" />
+        <Skeleton className="aspect-[16/7] rounded-2xl" />
+        <Skeleton className="h-10" />
+        <Skeleton className="h-64 rounded-2xl" />
       </div>
     )
   }
@@ -141,6 +146,7 @@ export default function EditarTreinoPage({ params }: { params: Promise<{ id: str
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium text-foreground">Foto de capa</span>
             <CoverPicker
+              workoutId={workout.id}
               workoutName={workout.nome}
               coverUrl={workout.capa_url}
               onUpload={uploadCover}

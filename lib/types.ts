@@ -1,10 +1,10 @@
 export type MealType = 'cafe_manha' | 'almoco' | 'lanche_tarde' | 'cafe_tarde' | 'janta'
 
 export const MEAL_TYPE_LABELS: Record<MealType, string> = {
-  cafe_manha: 'Cafe da manha',
-  almoco: 'Almoco',
+  cafe_manha: 'Café da manhã',
+  almoco: 'Almoço',
   lanche_tarde: 'Lanche da tarde',
-  cafe_tarde: 'Cafe da tarde',
+  cafe_tarde: 'Café da tarde',
   janta: 'Janta',
 }
 

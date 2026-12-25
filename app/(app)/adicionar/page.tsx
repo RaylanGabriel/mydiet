@@ -3,25 +3,25 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { formatShortDate, toLocalDateString } from '@/lib/date'
+import { formatFullDate, toLocalDateString } from '@/lib/date'
+import { cn } from '@/lib/utils'
 import { fetchMeal, saveMeal } from '@/hooks/use-meals'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { FieldGroup, Field, FieldLabel } from '@/components/ui/field'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { FoodAutocomplete, foodFromSavedItem } from '@/components/food-autocomplete'
 import { FoodPhotoScanner, type DetectedFood } from '@/components/food-photo-scanner'
 import { DrinkPicker, type DrinkItem } from '@/components/drink-picker'
-import { ArrowLeft, BookOpen, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronDown, Plus, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import type { CommonFood, MealType } from '@/lib/types'
 
 const mealTypes: { value: MealType; label: string; defaultTime: string }[] = [
-  { value: 'cafe_manha', label: 'Café da Manhã', defaultTime: '09:00' },
+  { value: 'cafe_manha', label: 'Café da manhã', defaultTime: '09:00' },
   { value: 'almoco', label: 'Almoço', defaultTime: '12:00' },
-  { value: 'lanche_tarde', label: 'Lanche da Tarde', defaultTime: '15:00' },
-  { value: 'cafe_tarde', label: 'Café da Tarde', defaultTime: '18:00' },
+  { value: 'lanche_tarde', label: 'Lanche da tarde', defaultTime: '15:00' },
+  { value: 'cafe_tarde', label: 'Café da tarde', defaultTime: '18:00' },
   { value: 'janta', label: 'Janta', defaultTime: '21:00' },
 ]
 
@@ -50,17 +50,22 @@ const emptyItem = (): MealItemInput => ({
   gordura: 0,
 })
 
+/** Refeição mais provável para a hora atual */
+function tipoPelaHora(hora: number): MealType {
+  if (hora < 11) return 'cafe_manha'
+  if (hora < 15) return 'almoco'
+  if (hora < 17) return 'lanche_tarde'
+  if (hora < 19) return 'cafe_tarde'
+  return 'janta'
+}
+
 const isDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
 export default function AdicionarPage() {
   // useSearchParams precisa de Suspense no App Router
   return (
     <Suspense
-      fallback={
-        <div className="flex flex-1 items-center justify-center">
-          <Spinner className="h-8 w-8" />
-        </div>
-      }
+      fallback={<FormSkeleton />}
     >
       <MealForm />
     </Suspense>
@@ -83,7 +88,20 @@ function MealForm() {
   const [novoId] = useState(() => crypto.randomUUID())
   const [selectedType, setSelectedType] = useState<MealType>(mealTypes[0].value)
   const [horario, setHorario] = useState(mealTypes[0].defaultTime)
-  const [items, setItems] = useState<MealItemInput[]>([emptyItem()])
+  // id fixo no primeiro: um id sorteado seria diferente no servidor e no navegador
+  const [items, setItems] = useState<MealItemInput[]>([{ ...emptyItem(), id: 'primeiro' }])
+
+  /** Itens com os campos de calorias e macros abertos para digitar */
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({})
+  const abrirValores = (id: string, aberto: boolean) => setAbertos((prev) => ({ ...prev, [id]: aberto }))
+
+  // Refeição nova: já vem no tipo da hora. Em efeito porque o servidor está em outro fuso.
+  useEffect(() => {
+    if (editId) return
+    const tipo = tipoPelaHora(new Date().getHours())
+    setSelectedType(tipo)
+    setHorario(mealTypes.find((t) => t.value === tipo)!.defaultTime)
+  }, [editId])
 
   // Edição: carrega a refeição salva no formulário
   useEffect(() => {
@@ -193,13 +211,29 @@ function MealForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (submittingRef.current) return
+
+    const preenchidos = items.filter((item) => item.nome.trim() !== '')
+    if (preenchidos.length === 0) {
+      toast.error('Adicione pelo menos um alimento', { description: 'Busque pelo nome ou tire uma foto do prato.' })
+      return
+    }
+    // Zero pode estar certo (água, chá), então só pergunta uma vez
+    const semCalorias = preenchidos.filter((item) => !item.calorias && !abertos[item.id])
+    if (semCalorias.length > 0) {
+      setAbertos((prev) => ({ ...prev, ...Object.fromEntries(semCalorias.map((item) => [item.id, true])) }))
+      toast(`${semCalorias[0].nome} está sem calorias`, {
+        description: 'Informe o valor, ou salve de novo para registrar com 0 kcal.',
+      })
+      return
+    }
+
     submittingRef.current = true
     setLoading(true)
 
     let success = false
     try {
       const mealType = mealTypes.find((t) => t.value === selectedType)!
-      const validItems = items.filter((item) => item.nome.trim() !== '')
+      const validItems = preenchidos
       await saveMeal({
         id: editId ?? undefined,
         novoId,
@@ -212,21 +246,9 @@ function MealForm() {
       })
 
       success = true
-      const qtd = validItems.length
-      if (editId) {
-        toast.success(`${mealType.label} atualizada`, {
-          description: `${Math.round(totals.calorias)} kcal no total.`,
-        })
-      } else {
-        toast.success(`${mealType.label} adicionada!`, {
-          description:
-            qtd === 0
-              ? undefined
-              : qtd === 1
-                ? `${validItems[0].nome} foi adicionado.`
-                : `${qtd} alimentos foram adicionados.`,
-        })
-      }
+      toast.success(editId ? 'Refeição atualizada' : 'Refeição salva', {
+        description: `${mealType.label}, ${Math.round(totals.calorias)} kcal.`,
+      })
       router.push(data === today ? '/dashboard' : `/dashboard?data=${data}`)
     } catch (error) {
       console.error('Error saving meal:', error)
@@ -250,200 +272,236 @@ function MealForm() {
 
   if (loadingMeal) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Spinner className="h-8 w-8" />
-      </div>
+      <FormSkeleton />
     )
   }
 
   return (
-    <div className="flex-1 flex flex-col">
-      {/* Header */}
-      <header className="bg-card border-b border-border px-4 py-4">
-        <div className="max-w-lg mx-auto flex items-center gap-4">
-          <Link href={backHref} className="p-2 -ml-2 rounded-lg hover:bg-muted" aria-label="Voltar">
-            <ArrowLeft className="w-5 h-5" />
+    <div className="flex flex-1 flex-col">
+      <header className="px-4 pt-4">
+        <div className="mx-auto flex max-w-lg items-center gap-1">
+          <Link
+            href={backHref}
+            className="toque -ml-3 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted"
+            aria-label="Voltar"
+          >
+            <ArrowLeft className="size-5" aria-hidden="true" />
           </Link>
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold">{editId ? 'Editar Refeição' : 'Adicionar Refeição'}</h1>
-            {data !== today && <p className="text-xs text-muted-foreground">{formatShortDate(data, today)}</p>}
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xl font-bold tracking-tight">{editId ? 'Editar refeição' : 'Nova refeição'}</h1>
+            {data !== today && <p className="text-xs text-muted-foreground">{formatFullDate(data)}</p>}
           </div>
           <Link
             href="/tabela"
-            className="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-muted"
+            className="toque -mr-2 flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-primary hover:bg-muted"
           >
-            <BookOpen className="w-4 h-4" aria-hidden="true" />
-            Tabela TACO/TBCA
+            <BookOpen className="size-4" aria-hidden="true" />
+            Tabela
           </Link>
         </div>
       </header>
 
-      {/* Content */}
-      <main className="flex-1 px-4 py-6 overflow-auto">
-        <form onSubmit={handleSubmit} className="max-w-lg mx-auto space-y-6">
-          {/* Meal type selection */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Tipo de Refeição</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-2">
-                {mealTypes.map((type) => (
-                  <button
-                    key={type.value}
-                    type="button"
-                    onClick={() => handleTypeChange(type.value)}
-                    className={`p-3 rounded-lg text-sm font-medium transition-colors ${
-                      selectedType === type.value
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted hover:bg-muted/80 text-foreground'
-                    }`}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-
-              <Field className="mt-4">
-                <FieldLabel htmlFor="horario">Horário</FieldLabel>
-                <Input
-                  id="horario"
-                  type="time"
-                  value={horario}
-                  onChange={(e) => setHorario(e.target.value)}
-                  required
-                />
-              </Field>
-            </CardContent>
-          </Card>
-
-          <FoodPhotoScanner onAddItems={addDetectedItems} />
-
-          {/* Meal items */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">Itens da Refeição</CardTitle>
-              <Button type="button" variant="ghost" size="sm" onClick={addItem}>
-                <Plus className="w-4 h-4 mr-1" />
-                Adicionar
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {items.map((item, index) => (
-                <div key={item.id} className="p-4 bg-muted/50 rounded-lg space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-muted-foreground">
-                      Item {index + 1}
-                    </span>
-                    {items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.id)}
-                        className="p-1 text-destructive hover:bg-destructive/10 rounded"
-                        aria-label={`Remover item ${index + 1}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <FieldGroup>
-                    <Field>
-                      <FieldLabel>Nome do alimento ou item</FieldLabel>
-                      <FoodAutocomplete
-                        value={item.nome}
-                        quantidade={item.quantidade}
-                        initialFood={item.initialFood}
-                        onChange={(value) => updateItem(item.id, 'nome', value)}
-                        onQuantidadeChange={(value) => updateItem(item.id, 'quantidade', value)}
-                        onValuesChange={(values) => updateItemValues(item.id, values)}
-                        placeholder="Digite para buscar alimentos..."
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Quantidade</FieldLabel>
-                      <Input
-                        placeholder="Ex: 100g, 150g, 200g"
-                        value={item.quantidade}
-                        onChange={(e) => updateItem(item.id, 'quantidade', e.target.value)}
-                        required
-                      />
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Em g, kg, ml ou l, os valores são recalculados automaticamente
-                      </p>
-                    </Field>
-                    <div className="grid grid-cols-2 gap-3">
-                      <Field>
-                        <FieldLabel>Calorias</FieldLabel>
-                        <Input
-                          type="number"
-                          placeholder="0"
-                          value={item.calorias || ''}
-                          onChange={(e) => updateItem(item.id, 'calorias', parseInt(e.target.value) || 0)}
-                          required
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel>Proteína (g)</FieldLabel>
-                        <Input
-                          type="number"
-                          step="0.1"
-                          placeholder="0"
-                          value={item.proteina || ''}
-                          onChange={(e) => updateItem(item.id, 'proteina', parseFloat(e.target.value) || 0)}
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel>Carboidratos (g)</FieldLabel>
-                        <Input
-                          type="number"
-                          step="0.1"
-                          placeholder="0"
-                          value={item.carboidratos || ''}
-                          onChange={(e) => updateItem(item.id, 'carboidratos', parseFloat(e.target.value) || 0)}
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel>Gordura (g)</FieldLabel>
-                        <Input
-                          type="number"
-                          step="0.1"
-                          placeholder="0"
-                          value={item.gordura || ''}
-                          onChange={(e) => updateItem(item.id, 'gordura', parseFloat(e.target.value) || 0)}
-                        />
-                      </Field>
-                    </div>
-                  </FieldGroup>
-                </div>
+      <form onSubmit={handleSubmit} className="flex flex-1 flex-col">
+        <main className="flex-1 px-4 pt-4 pb-6">
+          <div className="mx-auto max-w-lg space-y-6">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de refeição">
+              {mealTypes.map((type) => (
+                <button
+                  key={type.value}
+                  type="button"
+                  onClick={() => handleTypeChange(type.value)}
+                  aria-pressed={selectedType === type.value}
+                  className={cn(
+                    'toque h-10 rounded-full px-3.5 text-sm font-medium',
+                    selectedType === type.value ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
+                  )}
+                >
+                  {type.label}
+                </button>
               ))}
-            </CardContent>
-          </Card>
+              <Input
+                type="time"
+                aria-label="Horário"
+                value={horario}
+                onChange={(e) => setHorario(e.target.value)}
+                className="h-10 w-28 rounded-full px-3.5"
+                required
+              />
+            </div>
 
-          <DrinkPicker onAdd={addDrink} />
+            <section aria-labelledby="alimentos-title" className="space-y-2.5">
+              <h2 id="alimentos-title" className="font-semibold">
+                Alimentos
+              </h2>
+              {items.map((item, index) => (
+                <ItemCard
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  aberto={!!abertos[item.id]}
+                  onAbrir={(aberto) => abrirValores(item.id, aberto)}
+                  onRemove={items.length > 1 ? () => removeItem(item.id) : undefined}
+                  onField={(field, value) => updateItem(item.id, field, value)}
+                  onValues={(values) => updateItemValues(item.id, values)}
+                />
+              ))}
+              <Button type="button" variant="secondary" onClick={addItem} className="h-11 w-full rounded-xl">
+                <Plus className="size-4" aria-hidden="true" />
+                Mais um alimento
+              </Button>
+            </section>
 
-          {/* Total da refeição, atualizado a cada mudança */}
-          <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-border bg-card p-3 text-center">
-            {[
-              { label: 'kcal', value: Math.round(totals.calorias) },
-              { label: 'Proteína', value: `${Math.round(totals.proteina)} g` },
-              { label: 'Carbo', value: `${Math.round(totals.carboidratos)} g` },
-              { label: 'Gordura', value: `${Math.round(totals.gordura)} g` },
-            ].map((m) => (
-              <div key={m.label} className="flex flex-col">
-                <span className="text-sm font-bold text-foreground">{m.value}</span>
-                <span className="text-[11px] text-muted-foreground">{m.label}</span>
+            <DrinkPicker onAdd={addDrink} />
+
+            <FoodPhotoScanner onAddItems={addDetectedItems} />
+          </div>
+        </main>
+
+        {/* Total e salvar sempre à mão, acima da barra de navegação */}
+        <div
+          className="sticky z-30 border-t border-border bg-background px-4 py-3"
+          style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom, 0px))' }}
+        >
+          <div className="mx-auto flex max-w-lg items-center gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-lg leading-tight font-bold tabular-nums">{Math.round(totals.calorias)} kcal</p>
+              <p className="truncate text-xs tabular-nums text-muted-foreground">{macrosTexto(totals)}</p>
+            </div>
+            <Button type="submit" size="lg" className="h-12 rounded-xl px-6 text-base" disabled={loading}>
+              {loading && <Spinner />}
+              {loading ? 'Salvando...' : editId ? 'Salvar alterações' : 'Salvar refeição'}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+const macrosTexto = (m: { proteina: number; carboidratos: number; gordura: number }) =>
+  `P ${Math.round(m.proteina)} g · C ${Math.round(m.carboidratos)} g · G ${Math.round(m.gordura)} g`
+
+const CAMPOS = [
+  { campo: 'calorias', label: 'Calorias' },
+  { campo: 'proteina', label: 'Proteína (g)' },
+  { campo: 'carboidratos', label: 'Carboidratos (g)' },
+  { campo: 'gordura', label: 'Gordura (g)' },
+] as const
+
+interface ItemCardProps {
+  item: MealItemInput
+  index: number
+  aberto: boolean
+  onAbrir: (aberto: boolean) => void
+  /** Ausente quando é o único item */
+  onRemove?: () => void
+  onField: (field: keyof MealItemInput, value: string | number) => void
+  onValues: (values: { calorias: number; proteina: number; carboidratos: number; gordura: number }) => void
+}
+
+function ItemCard({ item, index, aberto, onAbrir, onRemove, onField, onValues }: ItemCardProps) {
+  const campoId = (nome: string) => `${nome}-${item.id}`
+
+  return (
+    <div className="rounded-2xl border border-border bg-card p-3.5">
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <label htmlFor={campoId('nome')} className="sr-only">
+            Nome do alimento {index + 1}
+          </label>
+          <FoodAutocomplete
+            id={campoId('nome')}
+            value={item.nome}
+            quantidade={item.quantidade}
+            initialFood={item.initialFood}
+            onChange={(value) => onField('nome', value)}
+            onQuantidadeChange={(value) => onField('quantidade', value)}
+            onValuesChange={onValues}
+            placeholder="Digite para buscar..."
+          />
+        </div>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="toque -mr-1.5 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+            aria-label={`Remover item ${index + 1}`}
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-3 flex items-end gap-4">
+        <div className="w-36 shrink-0">
+          <label htmlFor={campoId('quantidade')} className="mb-1 block text-xs text-muted-foreground">
+            Quantidade
+          </label>
+          <Input
+            id={campoId('quantidade')}
+            placeholder="Ex: 100g ou 1,5 kg"
+            value={item.quantidade}
+            onChange={(e) => onField('quantidade', e.target.value)}
+            className="h-11"
+            required
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onAbrir(!aberto)}
+          aria-expanded={aberto}
+          aria-controls={campoId('valores')}
+          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 text-left"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold tabular-nums">{Math.round(item.calorias)} kcal</span>
+            <span className="block truncate text-xs tabular-nums text-muted-foreground">{macrosTexto(item)}</span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn('size-5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out', aberto && 'rotate-180')}
+          />
+          <span className="sr-only">Ajustar valores</span>
+        </button>
+      </div>
+
+      <div id={campoId('valores')} className="sanfona" data-aberta={aberto} inert={!aberto}>
+        <div className="min-h-0 overflow-hidden">
+          {/* -mx/px: o anel de foco não é cortado pelo overflow */}
+          <div className="-mx-1 grid grid-cols-2 gap-3 px-1 pt-3 pb-1">
+            {CAMPOS.map(({ campo, label }) => (
+              <div key={campo}>
+                <label htmlFor={campoId(campo)} className="mb-1 block text-xs text-muted-foreground">
+                  {label}
+                </label>
+                <Input
+                  id={campoId(campo)}
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="any"
+                  placeholder="0"
+                  value={item[campo] || ''}
+                  onChange={(e) => onField(campo, parseFloat(e.target.value) || 0)}
+                  className="h-11"
+                />
               </div>
             ))}
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
-          {/* Submit */}
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? <Spinner className="mr-2" /> : null}
-            {loading ? 'Salvando...' : editId ? 'Salvar alterações' : 'Salvar Refeição'}
-          </Button>
-        </form>
-      </main>
+function FormSkeleton() {
+  return (
+    <div role="status" className="mx-auto w-full max-w-lg flex-1 space-y-6 px-4 pt-4">
+      <span className="sr-only">Carregando...</span>
+      <Skeleton className="h-11 w-48" />
+      <Skeleton className="h-[88px]" />
+      <Skeleton className="h-36 rounded-2xl" />
+      <Skeleton className="h-11 rounded-xl" />
     </div>
   )
 }

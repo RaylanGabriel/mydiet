@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { ArrowDownRight, ArrowUpRight, Clock, Dumbbell, HeartPulse, ListChecks, PartyPopper, Trophy, Weight } from 'lucide-react'
+import { Confetti } from '@/components/celebration'
 import { Button } from '@/components/ui/button'
 import { formatDuration } from '@/lib/workout-types'
 
@@ -42,12 +43,15 @@ export function WorkoutSummary({ data, onClose }: { data: SummaryData; onClose: 
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="rounded-b-3xl bg-primary px-4 pb-8 pt-10 text-center">
+      <header className="overflow-hidden rounded-b-3xl bg-primary px-4 pb-8 pt-10 text-center">
         <div className="mx-auto flex max-w-lg flex-col items-center gap-2">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-foreground/15">
-            <PartyPopper className="h-8 w-8 text-primary-foreground" aria-hidden="true" />
+          <span className="relative">
+            <Confetti />
+            <span className="anim-estourar flex h-16 w-16 items-center justify-center rounded-full bg-primary-foreground/15">
+              <PartyPopper className="h-8 w-8 text-primary-foreground" aria-hidden="true" />
+            </span>
           </span>
-          <h1 className="text-2xl font-bold text-primary-foreground">Treino concluído! 💪</h1>
+          <h1 className="text-2xl font-bold text-primary-foreground">Treino concluído!</h1>
           <p className="text-sm text-primary-foreground/80">{data.workoutNome}</p>
         </div>
       </header>
@@ -55,8 +59,8 @@ export function WorkoutSummary({ data, onClose }: { data: SummaryData; onClose: 
       <main className="flex-1 px-4 py-6">
         <div className="mx-auto flex max-w-lg flex-col gap-5">
           <dl className="grid grid-cols-2 gap-3">
-            {stats.map(({ icon: Icon, label, value }) => (
-              <div key={label} className="flex flex-col gap-1 rounded-2xl border border-border bg-card p-4">
+            {stats.map(({ icon: Icon, label, value }, i) => (
+              <div key={label} style={{ '--i': i } as React.CSSProperties} className="anim-subir flex flex-col gap-1 rounded-2xl border border-border bg-card p-4">
                 <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   {label}
@@ -67,7 +71,7 @@ export function WorkoutSummary({ data, onClose }: { data: SummaryData; onClose: 
           </dl>
 
           {variacao !== null && (
-            <p className="flex items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-foreground">
+            <p style={{ '--i': 4 } as React.CSSProperties} className="anim-subir flex items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-foreground">
               {variacao >= 0 ? (
                 <ArrowUpRight className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               ) : (
@@ -84,7 +88,7 @@ export function WorkoutSummary({ data, onClose }: { data: SummaryData; onClose: 
           )}
 
           {data.recordes.length > 0 ? (
-            <section className="flex flex-col gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4" aria-labelledby="recordes-title">
+            <section style={{ '--i': 5 } as React.CSSProperties} className="anim-subir flex flex-col gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4" aria-labelledby="recordes-title">
               <h2 id="recordes-title" className="flex items-center gap-2 font-semibold text-foreground">
                 <Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />
                 {data.recordes.length === 1 ? 'Novo recorde pessoal!' : `${data.recordes.length} recordes pessoais!`}

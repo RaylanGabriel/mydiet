@@ -198,7 +198,7 @@ export function WorkoutExerciseEditor({ item, index, isFirst, isLast, onUpdate, 
           >
             {DESCANSO_OPCOES.map((s) => (
               <option key={s} value={s}>
-                {s === 0 ? 'Sem' : s < 60 ? `${s}s` : `${s / 60}${s % 60 ? '.5' : ''} min`}
+                {s === 0 ? 'Sem' : s < 60 ? `${s}s` : `${String(s / 60).replace('.', ',')} min`}
               </option>
             ))}
           </select>

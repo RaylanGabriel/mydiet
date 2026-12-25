@@ -20,6 +20,8 @@ interface FoodAutocompleteProps {
   onQuantidadeChange: (value: string) => void
   onValuesChange: (values: { calorias: number; proteina: number; carboidratos: number; gordura: number }) => void
   placeholder?: string
+  /** id do campo, para o rótulo */
+  id?: string
   className?: string
   /**
    * Alimento já escolhido (edição de um item salvo): com ele, mudar a
@@ -104,6 +106,7 @@ export function FoodAutocomplete({
   onQuantidadeChange,
   onValuesChange,
   placeholder = 'Digite o nome do alimento...',
+  id,
   className,
   initialFood = null,
 }: FoodAutocompleteProps) {
@@ -244,6 +247,8 @@ export function FoodAutocomplete({
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          id={id}
+          autoComplete="off"
           value={value}
           onChange={(e) => {
             const nextValue = e.target.value
@@ -253,7 +258,7 @@ export function FoodAutocomplete({
           }}
           onFocus={() => value.trim().length >= 2 && !selectedFood && setIsOpen(true)}
           placeholder={placeholder}
-          className="pl-10"
+          className="h-11 pl-10"
         />
       </div>
 
@@ -350,7 +355,6 @@ export function FoodAutocomplete({
             : selectedFood.source && selectedFood.source !== 'supabase'
               ? ` · ${SOURCE_LABEL[selectedFood.source]}`
               : ''}
-          {selectedFood.source && selectedFood.source !== 'supabase' && ' · salvo na sua base'}
         </p>
       )}
     </div>
