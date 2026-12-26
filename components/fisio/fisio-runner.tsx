@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Pause, Play, X } from 'lucide-react'
+import { Coffee, Pause, Play, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -129,12 +129,22 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
   const total = a.passos.filter((p, i) => !a.pulados.includes(p.ex.id) || a.feitos.some((f) => f.indice === i)).length
   const progresso = a.etapa === 'fim' ? 100 : Math.round((a.feitos.length / Math.max(1, total)) * 100)
   const perna = passo.perna && `perna ${passo.perna === 'direito' ? 'direita' : 'esquerda'}`
-  const rotulo = parada
-    ? 'Pausado'
-    : { pronto: 'Quando estiver pronto', preparo: 'Fique na posição', fazendo: 'Agora', descanso: 'Descanse. A seguir:', fim: '' }[a.etapa]
+  const descansando = a.etapa === 'descanso'
+  const rotulo = parada ? 'Pausado' : { pronto: 'Quando estiver pronto', preparo: 'Fique na posição', fazendo: 'Agora', descanso: '', fim: '' }[a.etapa]
+  const detalhes = (
+    <>
+      {perna && <span className="font-semibold">{perna}, </span>}
+      {ex.series > 1 ? `série ${passo.serie} de ${ex.series}` : 'uma vez'}
+      {ex.repeticoes ? `, ${ex.repeticoes} repetições` : ''}
+    </>
+  )
 
   const comBoneco = !semBoneco && !!movimentoDe(ex.id)
-  const moldura = a.etapa === 'fazendo' && !parada ? 'border-primary bg-primary/10' : 'border-border bg-card'
+  const moldura = descansando
+    ? 'border-warning bg-warning/15'
+    : a.etapa === 'fazendo' && !parada
+      ? 'border-primary bg-primary/10'
+      : 'border-border bg-card'
   const tempo = (
     <div className="flex flex-col items-center" role="timer">
       {ritmo ? (
@@ -146,9 +156,15 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
           </span>
         </>
       ) : correndo || parada ? (
-        <span className="font-mono text-6xl font-bold tabular-nums text-foreground">
-          {segundos >= 60 ? formatDuration(segundos) : segundos}
-        </span>
+        <>
+          <span className="text-2xl font-bold text-foreground">
+            {descansando ? 'Descanse' : a.etapa === 'preparo' ? 'Prepare-se' : 'Segure'}
+          </span>
+          <span className={cn('font-mono font-bold tabular-nums text-foreground', segundos >= 60 ? 'text-5xl' : 'text-6xl')}>
+            {segundos >= 60 ? formatDuration(segundos) : segundos}
+          </span>
+          {descansando && <span className="text-sm text-muted-foreground">para a próxima série</span>}
+        </>
       ) : (
         <span className="text-4xl font-bold tabular-nums text-foreground">
           {ex.segundos ? `${ex.segundos} s` : ex.repeticoes ? `${ex.repeticoes}×` : 'Livre'}
@@ -204,13 +220,24 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
         <main className="flex-1 px-4 py-6">
           <div className="mx-auto flex max-w-lg flex-col gap-6">
             <div className="text-center" role="status">
-              <p className="text-sm font-medium text-muted-foreground">{rotulo}</p>
-              <h2 className="mt-1 text-2xl font-bold tracking-tight text-balance text-foreground">{ex.nome}</h2>
-              <p className="mt-1 text-foreground first-letter:uppercase">
-                {perna && <span className="font-semibold">{perna}, </span>}
-                {ex.series > 1 ? `série ${passo.serie} de ${ex.series}` : 'uma vez'}
-                {ex.repeticoes ? `, ${ex.repeticoes} repetições` : ''}
-              </p>
+              {descansando ? (
+                <>
+                  <h2 className="inline-flex items-center gap-2 rounded-full bg-warning px-4 py-1.5 text-xl font-bold text-warning-foreground">
+                    <Coffee className="size-5" aria-hidden="true" />
+                    {parada ? 'Descanso pausado' : 'Descanso'}
+                  </h2>
+                  <p className="mt-3 text-balance text-foreground">
+                    A seguir: <span className="font-semibold">{ex.nome}</span>
+                  </p>
+                  <p className="text-sm text-muted-foreground first-letter:uppercase">{detalhes}</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-muted-foreground">{rotulo}</p>
+                  <h2 className="mt-1 text-2xl font-bold tracking-tight text-balance text-foreground">{ex.nome}</h2>
+                  <p className="mt-1 text-foreground first-letter:uppercase">{detalhes}</p>
+                </>
+              )}
             </div>
 
             {comBoneco ? (
@@ -239,23 +266,18 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
                   Terminei
                 </Button>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div className={cn('grid gap-2', a.etapa !== 'preparo' && 'grid-cols-2')}>
                   <Button size="lg" variant="secondary" className={BOTAO} onClick={() => agir(pausar)}>
                     <Pause className="size-5" aria-hidden="true" />
                     Pausar
                   </Button>
-                  {a.etapa === 'fazendo' ? (
+                  {a.etapa === 'fazendo' && (
                     <Button size="lg" variant="secondary" className={BOTAO} onClick={() => agir(terminarSerie)}>
                       Parar série
                     </Button>
-                  ) : (
-                    <Button
-                      size="lg"
-                      variant="secondary"
-                      className={BOTAO}
-                      disabled={a.etapa === 'preparo'}
-                      onClick={() => agir(comecar)}
-                    >
+                  )}
+                  {descansando && (
+                    <Button size="lg" variant="secondary" className={BOTAO} onClick={() => agir(comecar)}>
                       Já descansei
                     </Button>
                   )}
