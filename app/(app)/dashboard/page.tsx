@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { CheckinCard } from '@/components/fisio/checkin-card'
 import { DaySummary } from '@/components/day-summary'
 import { MealTimeline } from '@/components/meal-timeline'
 import { WaterTracker } from '@/components/water-tracker'
@@ -140,6 +141,8 @@ function Dashboard() {
               gordura={totals.gordura}
               macroGoals={macroGoals}
             />
+
+            {isToday && <CheckinCard hoje={today} sumirQuandoFeito />}
 
             <WaterTracker
               date={selectedDate}
