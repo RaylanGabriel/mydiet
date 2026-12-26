@@ -16,10 +16,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Boneco } from '@/components/fisio/boneco'
 import { ExerciseInfo } from '@/components/fisio/exercise-info'
 import { PainLegend, PainScale } from '@/components/fisio/pain-scale'
 import { useFisio } from '@/hooks/use-fisio'
 import { useTelaAcesa } from '@/hooks/use-tela-acesa'
+import { movimentoDe } from '@/lib/boneco/movimentos'
 import { LIMITE_DOR } from '@/lib/fisio'
 import {
   apagarAndamento,
@@ -56,6 +58,8 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
   const [agora, setAgora] = useState(() => Date.now())
   const [sair, setSair] = useState(false)
   const [resultado, setResultado] = useState<DorSessao[] | null>(null)
+  /** O celular não abriu o 3D: volta ao círculo com o tempo */
+  const [semBoneco, setSemBoneco] = useState(false)
   /** Depois de salvar ou descartar, nada mais pode regravar o progresso */
   const acabou = useRef(false)
 
@@ -129,6 +133,30 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
     ? 'Pausado'
     : { pronto: 'Quando estiver pronto', preparo: 'Fique na posição', fazendo: 'Agora', descanso: 'Descanse. A seguir:', fim: '' }[a.etapa]
 
+  const comBoneco = !semBoneco && !!movimentoDe(ex.id)
+  const moldura = a.etapa === 'fazendo' && !parada ? 'border-primary bg-primary/10' : 'border-border bg-card'
+  const tempo = (
+    <div className="flex flex-col items-center" role="timer">
+      {ritmo ? (
+        <>
+          <span className="text-3xl font-bold text-foreground">{NOME_PARTE[ritmo.parte]}</span>
+          <span className="font-mono text-6xl font-bold tabular-nums text-foreground">{ritmo.segundo}</span>
+          <span className="text-sm tabular-nums text-muted-foreground">
+            repetição {ritmo.repeticao} de {ex.repeticoes}
+          </span>
+        </>
+      ) : correndo || parada ? (
+        <span className="font-mono text-6xl font-bold tabular-nums text-foreground">
+          {segundos >= 60 ? formatDuration(segundos) : segundos}
+        </span>
+      ) : (
+        <span className="text-4xl font-bold tabular-nums text-foreground">
+          {ex.segundos ? `${ex.segundos} s` : ex.repeticoes ? `${ex.repeticoes}×` : 'Livre'}
+        </span>
+      )}
+    </div>
+  )
+
   return (
     <div className="flex flex-1 flex-col">
       <header className="sticky top-safe z-40 border-b border-border bg-background/95 backdrop-blur">
@@ -185,31 +213,15 @@ export function FisioRunner({ inicial }: { inicial: Andamento }) {
               </p>
             </div>
 
-            <div
-              className={cn(
-                'mx-auto flex size-56 flex-col items-center justify-center rounded-full border-8 text-center transition-colors',
-                a.etapa === 'fazendo' && !parada ? 'border-primary bg-primary/10' : 'border-border bg-card',
-              )}
-              role="timer"
-            >
-              {ritmo ? (
-                <>
-                  <span className="text-3xl font-bold text-foreground">{NOME_PARTE[ritmo.parte]}</span>
-                  <span className="font-mono text-6xl font-bold tabular-nums text-foreground">{ritmo.segundo}</span>
-                  <span className="text-sm tabular-nums text-muted-foreground">
-                    repetição {ritmo.repeticao} de {ex.repeticoes}
-                  </span>
-                </>
-              ) : correndo || parada ? (
-                <span className="font-mono text-6xl font-bold tabular-nums text-foreground">
-                  {segundos >= 60 ? formatDuration(segundos) : segundos}
-                </span>
-              ) : (
-                <span className="text-4xl font-bold tabular-nums text-foreground">
-                  {ex.segundos ? `${ex.segundos} s` : ex.repeticoes ? `${ex.repeticoes}×` : 'Livre'}
-                </span>
-              )}
-            </div>
+            {comBoneco ? (
+              <Boneco andamento={a} className={cn('transition-colors', moldura)} onFalha={() => setSemBoneco(true)}>
+                {tempo}
+              </Boneco>
+            ) : (
+              <div className={cn('mx-auto flex size-56 items-center justify-center rounded-full border-8 text-center transition-colors', moldura)}>
+                {tempo}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               {parada ? (

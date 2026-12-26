@@ -1,5 +1,6 @@
 import { toLocalDateString } from '@/lib/date'
 import { descansoAntes, duracaoPasso, TROCA_SEG, type ItemCheckin, type Passo } from '@/lib/fisio'
+import type { FisioExercicio, Ritmo } from '@/lib/fisio-catalogo'
 import type { ItemFeito, Onde } from '@/lib/fisio-types'
 
 /** Etapas da execução: "pronto" espera o toque em Começar; "preparo" é a contagem curta para se posicionar */
@@ -125,23 +126,68 @@ export const restanteMs = (a: Andamento, agora: number) =>
 
 export type Parte = 'sobe' | 'segura' | 'desce'
 
-/** Em que ponto da repetição guiada a pessoa está */
-export function posicaoRitmo(a: Andamento, agora: number): { repeticao: number; parte: Parte; segundo: number } | null {
+/** Em que ponto da repetição guiada a pessoa está. `fracao` é quanto da parte já passou (0 a 1). */
+export function posicaoRitmo(
+  a: Andamento,
+  agora: number,
+): { repeticao: number; parte: Parte; segundo: number; fracao: number } | null {
   const { ex } = a.passos[a.indice]
   if (a.etapa !== 'fazendo' || !ex.ritmo || !ex.repeticoes) return null
-  const { sobe, segura, desce } = ex.ritmo
-  const ida: [Parte, number] = ex.comecaPor === 'desce' ? ['desce', desce] : ['sobe', sobe]
-  const volta: [Parte, number] = ex.comecaPor === 'desce' ? ['sobe', sobe] : ['desce', desce]
-  const ciclo = sobe + segura + desce
+  const ciclo = ex.ritmo.sobe + ex.ritmo.segura + ex.ritmo.desce
   // Para um instante antes do fim, para não mostrar uma repetição a mais
   const passados = Math.min((a.total - restanteMs(a, agora)) / 1000, ex.repeticoes * ciclo - 0.001)
-  const repeticao = Math.floor(passados / ciclo) + 1
-  let noCiclo = passados % ciclo
+  return { repeticao: Math.floor(passados / ciclo) + 1, ...noCiclo(ex.ritmo, ex.comecaPor, passados % ciclo) }
+}
+
+function noCiclo({ sobe, segura, desce }: Ritmo, comecaPor: FisioExercicio['comecaPor'], segundos: number) {
+  const ida: [Parte, number] = comecaPor === 'desce' ? ['desce', desce] : ['sobe', sobe]
+  const volta: [Parte, number] = comecaPor === 'desce' ? ['sobe', sobe] : ['desce', desce]
   for (const [parte, duracao] of [ida, ['segura', segura] as [Parte, number], volta]) {
-    if (noCiclo < duracao) return { repeticao, parte, segundo: Math.floor(noCiclo) + 1 }
-    noCiclo -= duracao
+    if (segundos < duracao) return { parte, segundo: Math.floor(segundos) + 1, fracao: segundos / duracao }
+    segundos -= duracao
   }
-  return { repeticao, parte: volta[0], segundo: volta[1] }
+  return { parte: volta[0], segundo: volta[1], fracao: 1 }
+}
+
+// ---------------------------------------------------------------------------
+// Boneco: altura do movimento, de 0 (embaixo, ou descansando) a 1 (no alto, ou segurando)
+// ---------------------------------------------------------------------------
+
+const ENTRADA_MS = 1500
+const suavizar = (x: number) => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, x)))) / 2
+
+function nivelNoCiclo(ex: FisioExercicio, { parte, fracao }: { parte: Parte; fracao: number }, mover: boolean) {
+  const f = mover ? suavizar(fracao) : 1
+  if (parte === 'segura') return ex.comecaPor === 'desce' ? 0 : 1
+  return parte === 'sobe' ? f : 1 - f
+}
+
+const nivelParado = (ex: FisioExercicio) => (ex.comecaPor === 'desce' ? 1 : 0)
+
+/** O boneco segue o mesmo relógio do cronômetro. Com `mover` falso, só troca de posição, sem animar. */
+export function nivelMovimento(a: Andamento, agora: number, mover = true): number {
+  const { ex } = a.passos[a.indice]
+  const ritmo = posicaoRitmo(a, agora)
+  if (ritmo) return nivelNoCiclo(ex, ritmo, mover)
+  if (!ex.segundos) return nivelParado(ex)
+  if (a.etapa === 'fazendo') return 1
+  // Entra na posição nos instantes finais da contagem, para começar a série já segurando
+  if (!mover || (a.etapa !== 'preparo' && a.etapa !== 'descanso')) return 0
+  return suavizar(1 - restanteMs(a, agora) / ENTRADA_MS)
+}
+
+/** Antes de começar, o boneco repete o movimento para mostrar como é */
+export function nivelDemonstracao(ex: FisioExercicio, ms: number): number {
+  const s = ms / 1000
+  if (ex.ritmo) {
+    const pausa = 1
+    const ciclo = ex.ritmo.sobe + ex.ritmo.segura + ex.ritmo.desce
+    return nivelNoCiclo(ex, noCiclo(ex.ritmo, ex.comecaPor, Math.max(0, (s % (ciclo + pausa)) - pausa)), true)
+  }
+  if (!ex.segundos) return nivelParado(ex)
+  // 1 s parado, 1,5 s entrando, 3 s segurando, 1,5 s saindo
+  const t = s % 7
+  return t < 5.5 ? suavizar((t - 1) / 1.5) : 1 - suavizar((t - 5.5) / 1.5)
 }
 
 const paraNumero = (texto: string | undefined) => {
