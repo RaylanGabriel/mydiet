@@ -1,0 +1,8 @@
+boneco.glb
+Modelo: Universal Base Characters [Standard], de Quaternius
+https://quaternius.itch.io/universal-base-characters
+Licença: CC0 1.0 (domínio público) https://creativecommons.org/publicdomain/zero/1.0/
+
+Mudanças: textura trocada por corpo neutro com short, sobrancelhas retiradas,
+imagens reduzidas, compressão meshopt e o atributo _TENDOES (um canal por tendão:
+Aquiles esquerdo, Aquiles direito, patelar esquerdo, patelar direito).
