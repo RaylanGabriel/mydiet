@@ -66,6 +66,15 @@ As migrações são arquivos SQL numerados em `scripts/`, executados à mão e e
 - `workout_exercises` guarda o alvo; `session_sets` guarda o que foi feito.
 - `lib/fitness-plan.ts` calcula o plano nutricional e de treino a partir dos dados corporais.
 
+### Fisioterapia
+
+Fica em `/treinos/fisio` e cobre o tendão patelar e o de Aquiles, para uso pessoal.
+
+- `lib/fisio-catalogo.ts` tem os exercícios, as doses e as fases, com a fonte de cada um. O catálogo não vai para o banco; as tabelas `fisio_*` guardam só o plano, as sessões e a dor.
+- `lib/fisio.ts` tem as regras, em funções puras: o que fazer no dia, a ordem que intercala os tendões e quando avançar, manter ou recuar. Os limites de dor vêm de estudos, então não os mude sem uma fonte.
+- `lib/fisio-andamento.ts` é a máquina de estados do cronômetro. Usa horários absolutos, não contadores.
+- O app sugere a mudança de fase, e a pessoa confirma.
+
 ### Temas e PWA
 
 - A cor do tema (`lib/theme-colors.ts`) fica no localStorage e também em um cookie, porque `app/app-manifest/route.ts` gera o manifest no servidor com essa cor.

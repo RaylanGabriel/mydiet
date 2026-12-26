@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/page-header'
 import { Reveal } from '@/components/reveal'
+import { TreinosTabs } from '@/components/workouts/treinos-tabs'
 import { WorkoutCover } from '@/components/workouts/workout-cover'
 import { useWorkouts, useWorkoutSessions } from '@/hooks/use-workouts'
 import { CreateWorkoutDialog } from '@/components/workouts/create-workout-dialog'
@@ -57,6 +58,7 @@ export default function TreinosPage() {
           </Button>
         }
       />
+      <TreinosTabs />
 
       <main className="flex-1 px-4 py-6">
         <div className="mx-auto flex max-w-lg flex-col gap-6">
