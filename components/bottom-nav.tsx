@@ -27,6 +27,8 @@ export function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
+              // Baixa a tela antes do toque: sem isso, a troca espera o servidor
+              prefetch
               aria-current={isActive ? 'page' : undefined}
               className={cn(
                 'flex min-w-16 flex-col items-center justify-center gap-1 rounded-lg px-3 py-2 transition-colors',
