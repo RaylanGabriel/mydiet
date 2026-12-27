@@ -75,7 +75,7 @@ Fica em `/treinos/fisio` e cobre o tendão patelar e o de Aquiles, para uso pess
 - `lib/fisio-andamento.ts` é a máquina de estados do cronômetro. Usa horários absolutos, não contadores.
 - O app sugere a mudança de fase, e a pessoa confirma.
 - O boneco 3D da sessão fica em `lib/boneco/`. `movimentos.ts` descreve cada exercício só com números (sem three.js), `esqueleto.ts` calcula os ossos a partir dos pés presos ao chão, e `palco.ts` desenha. `palco.ts` traz o three.js inteiro, então importe-o sempre com `import()`.
-- O boneco não tem relógio próprio: a posição vem de `nivelMovimento()` em `lib/fisio-andamento.ts`. Exercício sem entrada em `movimentos.ts`, ou celular sem 3D, mostra só o círculo com o tempo.
+- O boneco não tem relógio próprio: a posição vem de `nivelMovimento()` em `lib/fisio-andamento.ts`. Exercícios sem tempo guiado (saltos) usam `nivelDemonstracao()`. Exercício sem entrada em `movimentos.ts`, ou celular sem 3D, mostra só o círculo com o tempo.
 
 ### Temas e PWA
 

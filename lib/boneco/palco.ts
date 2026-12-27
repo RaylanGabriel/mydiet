@@ -2,8 +2,10 @@ import {
   BoxGeometry,
   BufferAttribute,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   HemisphereLight,
+  MathUtils,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -11,13 +13,14 @@ import {
   Scene,
   ShadowMaterial,
   Texture,
+  Vector3,
   WebGLRenderer,
   type Object3D,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { Esqueleto } from '@/lib/boneco/esqueleto'
-import type { Movimento, V3 } from '@/lib/boneco/movimentos'
+import type { Movimento, Peca, V3 } from '@/lib/boneco/movimentos'
 import type { Perna, Tendao } from '@/lib/fisio-types'
 
 /**
@@ -25,6 +28,7 @@ import type { Perna, Tendao } from '@/lib/fisio-types'
  * Este arquivo traz o three.js inteiro: importe sempre com `import()`.
  */
 const MODELO = '/3d/boneco.glb'
+const EIXO_X = new Vector3(1, 0, 0)
 const NEUTRO = new Color(0xffffff)
 const DESTAQUE = new Color(0xff5a2a)
 /** Canal de cada tendão em `_tendoes`, gravado no modelo */
@@ -57,6 +61,25 @@ function novoBloco(largura: number, altura: number, fundo: number) {
   return bloco
 }
 
+/** Osso que cada peça acompanha */
+const OSSO: Record<NonNullable<Peca['preso']>, string> = { joelho: 'calf', pe: 'foot', tronco: 'spine_03' }
+
+function novaPeca({ forma, tamanho: [x, y, z], almofada }: Peca) {
+  const geometria = forma === 'rolo' ? new CylinderGeometry(y / 2, y / 2, x, 20).rotateZ(Math.PI / 2) : new BoxGeometry(x, y, z)
+  const cores = almofada ? { color: 0x3f4a50, emissive: 0x10161a } : { color: 0x8d989d, emissive: 0x353d42 }
+  const peca = new Mesh(geometria, new MeshStandardMaterial({ ...cores, roughness: 1 }))
+  peca.castShadow = true
+  return peca
+}
+
+function descartar(malha: Mesh) {
+  malha.geometry.dispose()
+  for (const material of [malha.material].flat()) {
+    for (const valor of Object.values(material)) if (valor instanceof Texture) valor.dispose()
+    material.dispose()
+  }
+}
+
 export class Palco {
   private renderer: WebGLRenderer
   private cena = new Scene()
@@ -66,6 +89,7 @@ export class Palco {
   private parede = novoBloco(0.9, 2, 0.04)
   /** Medidas de 1 m, esticadas em cada exercício */
   private degrau = novoBloco(0.9, 1, 1)
+  private pecas: { malha: Mesh; dados: Peca }[] = []
   private corpo: Mesh | null = null
   private esqueleto: Esqueleto
   private movimento: Movimento | null = null
@@ -130,6 +154,16 @@ export class Palco {
       this.degrau.scale.set(1, degrau.altura, degrau.ate - degrau.de)
       this.degrau.position.set(0, degrau.altura / 2 + CHAO, (degrau.de + degrau.ate) / 2)
     }
+    for (const { malha } of this.pecas) {
+      malha.removeFromParent()
+      descartar(malha)
+    }
+    this.pecas = (movimento.pecas ?? []).map((dados) => ({ dados, malha: novaPeca(dados) }))
+    for (const { malha, dados } of this.pecas) {
+      malha.position.set(dados.posicao[0] * espelho, dados.posicao[1], dados.posicao[2])
+      malha.rotation.x = MathUtils.degToRad(dados.giro ?? 0)
+      this.cena.add(malha)
+    }
     apontar(this.camera, movimento.camera, espelho)
     if (movimento.lupa) apontar(this.lupa, movimento.lupa, espelho)
     this.destacar(lados.map((lado) => CANAL[tendao][lado]))
@@ -161,7 +195,23 @@ export class Palco {
     if (!this.movimento || Math.abs(nivel - this.nivel) < 1e-4) return
     this.nivel = nivel
     this.esqueleto.aplicar(this.movimento.pose(nivel), this.apoio)
+    this.acompanhar()
     this.desenhar()
+  }
+
+  /** Leva as peças presas ao corpo para onde ele foi */
+  private acompanhar() {
+    const lado = this.apoio === 'esquerdo' ? 'l' : 'r'
+    const espelho = lado === 'l' ? -1 : 1
+    for (const { malha, dados } of this.pecas) {
+      if (!dados.preso) continue
+      const osso = dados.preso === 'tronco' ? OSSO.tronco : `${OSSO[dados.preso]}_${lado}`
+      const giro = this.esqueleto.giro(osso)
+      const [x, y, z] = dados.posicao
+      if (dados.nivelada) giro.identity()
+      malha.position.set(x * espelho, y, z).applyQuaternion(giro).add(this.esqueleto.posicao(osso))
+      malha.quaternion.setFromAxisAngle(EIXO_X, MathUtils.degToRad(dados.giro ?? 0)).premultiply(giro)
+    }
   }
 
   private desenhar() {
@@ -186,12 +236,7 @@ export class Palco {
 
   fechar() {
     this.cena.traverse((o) => {
-      if (!(o instanceof Mesh)) return
-      o.geometry.dispose()
-      for (const material of [o.material].flat()) {
-        for (const valor of Object.values(material)) if (valor instanceof Texture) valor.dispose()
-        material.dispose()
-      }
+      if (o instanceof Mesh) descartar(o)
     })
     this.renderer.dispose()
     this.renderer.forceContextLoss()

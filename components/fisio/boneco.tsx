@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { movimentoDe } from '@/lib/boneco/movimentos'
 import type { Palco, Regiao } from '@/lib/boneco/palco'
-import { nivelDemonstracao, nivelMovimento, type Andamento } from '@/lib/fisio-andamento'
+import { emDemonstracao, nivelDemonstracao, nivelMovimento, type Andamento } from '@/lib/fisio-andamento'
 import type { Perna } from '@/lib/fisio-types'
 import { cn } from '@/lib/utils'
 
@@ -72,7 +72,7 @@ export function Boneco({
         inicioDemo = t
       }
       const mover = !semAnimacao.matches
-      const alvo = mover && a.etapa === 'pronto' ? nivelDemonstracao(passo.ex, t - inicioDemo) : nivelMovimento(a, Date.now(), mover)
+      const alvo = mover && emDemonstracao(a) ? nivelDemonstracao(passo.ex, t - inicioDemo) : nivelMovimento(a, Date.now(), mover)
 
       const chaveNova = `${passo.ex.id}-${passo.perna}`
       if (chaveNova !== chave) {
@@ -82,7 +82,8 @@ export function Boneco({
         nivel = alvo
         medir()
       }
-      const limite = mover ? (PRESSA * (t - ultimo)) / 1000 : 1
+      // Os saltos já têm a velocidade certa
+      const limite = mover && passo.ex.tipo !== 'impulsao' ? (PRESSA * (t - ultimo)) / 1000 : 1
       ultimo = t
       nivel += Math.min(limite, Math.max(-limite, alvo - nivel))
       palco.posicionar(nivel)
@@ -112,10 +113,10 @@ export function Boneco({
 
   return (
     <div className={cn('relative grid h-88 grid-cols-[5fr_4fr] overflow-hidden rounded-3xl border-2', className)}>
-      <div ref={quadro} className="absolute inset-0" role="img" aria-label={`Boneco mostrando o exercício ${ex.nome}`} />
+      <div ref={quadro} className={cn('absolute inset-0 transition-opacity duration-500', andamento.etapa === 'descanso' && 'opacity-45')} role="img" aria-label={`Boneco mostrando o exercício ${ex.nome}`} />
       <div ref={areaCorpo} className="pointer-events-none" />
       <div className="relative flex min-w-0 flex-col items-center justify-evenly gap-2 py-4 pr-4 text-center">
-        {andamento.etapa === 'pronto' && (
+        {emDemonstracao(andamento) && (
           <span className="absolute inset-x-0 top-4 pr-4 text-xs font-medium text-muted-foreground">Demonstração</span>
         )}
         {children}

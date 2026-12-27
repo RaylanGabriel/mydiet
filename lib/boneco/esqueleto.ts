@@ -1,5 +1,5 @@
 import { MathUtils, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
-import type { Pe, Pose } from '@/lib/boneco/movimentos'
+import type { Pe, PernaPose, Pose } from '@/lib/boneco/movimentos'
 import type { Perna } from '@/lib/fisio-types'
 
 /**
@@ -85,14 +85,16 @@ export class Esqueleto {
   aplicar(pose: Pose, apoio: Perna = 'direito') {
     const a: L = apoio === 'esquerdo' ? 'l' : 'r'
     const outra: L = a === 'l' ? 'r' : 'l'
-    const { livre } = pose
-    const pe = this.pe(a, pose.apoio)
-    this.colocarQuadril(pose, a, pe)
+    this.colocarQuadril(pose, a)
     this.colocarTronco(pose)
-    this.colocarPerna(a, pe)
-    if (livre?.modo === 'solta') this.soltarPerna(outra, livre)
-    else this.colocarPerna(outra, this.pe(outra, livre ?? pose.apoio))
+    this.colocarPerna(a, pose.apoio)
+    this.colocarPerna(outra, pose.livre ?? pose.apoio)
     for (const l of LADOS) this.colocarBraco(l, pose)
+  }
+
+  /** Quanto um osso girou desde o repouso */
+  giro(nome: string) {
+    return this.ossos.get(nome)!.getWorldQuaternion(new Quaternion()).multiply(this.repouso.get(nome)!.q.clone().invert())
   }
 
   /** Tornozelo e giro do pé, com a ponta parada no lugar */
@@ -106,30 +108,47 @@ export class Esqueleto {
     return { tornozelo, giro, dedos: yaw, frente: FRENTE.clone().applyQuaternion(yaw) }
   }
 
-  /** A altura do corpo sai do joelho de apoio */
-  private colocarQuadril({ livre, joelho, recuo, tronco }: Pose, a: L, { tornozelo }: { tornozelo: Vector3 }) {
-    const inclinacao = this.inclinar(tronco * 0.6)
-    const [l1, l2] = [this.comprimento(`thigh_${a}`, `calf_${a}`), this.comprimento(`calf_${a}`, `foot_${a}`)]
+  /** Distância do quadril ao tornozelo com o joelho dobrado */
+  private alcance(l: L, joelho: number) {
+    const [l1, l2] = [this.comprimento(`thigh_${l}`, `calf_${l}`), this.comprimento(`calf_${l}`, `foot_${l}`)]
+    return Math.sqrt(l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(MathUtils.degToRad(joelho)))
+  }
+
+  private colocarQuadril({ apoio, livre, quadril, tronco }: Pose, a: L) {
+    // Em pé, a lombar faz parte da inclinação. Sentado, a bacia acompanha o encosto.
+    const inclinacao = this.inclinar(quadril.modo === 'sentado' ? tronco : tronco * 0.6)
     const coxa = this.p0(`thigh_${a}`).clone().sub(this.p0('pelvis')).applyQuaternion(inclinacao)
-    const d2 = l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(MathUtils.degToRad(joelho))
-    // Em uma perna só, o corpo vai para cima do pé de apoio
-    const x = livre ? tornozelo.x * PESO_NO_APOIO : 0
-    const lateral = tornozelo.x - x - coxa.x
-    const altura = Math.sqrt(Math.max(0, d2 - recuo ** 2 - lateral ** 2))
-    const pelve = new Vector3(x, tornozelo.y + altura - coxa.y, tornozelo.z - recuo - coxa.z)
+    const pelve = new Vector3()
+    if (quadril.modo === 'sentado') pelve.set(0, quadril.y - coxa.y, quadril.z - coxa.z)
+    else {
+      if (apoio.modo !== 'pe') throw new Error('Em pé, o apoio precisa de um pé no chão')
+      const { tornozelo } = this.pe(a, apoio)
+      // Em uma perna só, o corpo vai para cima do pé de apoio
+      const x = livre ? tornozelo.x * PESO_NO_APOIO : 0
+      const lateral = tornozelo.x - x - coxa.x
+      const altura = Math.sqrt(Math.max(0, this.alcance(a, quadril.joelho) ** 2 - quadril.recuo ** 2 - lateral ** 2))
+      pelve.set(x, tornozelo.y + altura - coxa.y, tornozelo.z - quadril.recuo - coxa.z)
+    }
     const osso = this.ossos.get('pelvis')!
     osso.parent!.updateWorldMatrix(true, false)
     osso.position.copy(osso.parent!.worldToLocal(pelve))
     this.orientar('pelvis', inclinacao)
   }
 
+  /** A sola fica de frente para a plataforma, que desliza na linha do quadril */
+  private peNaPrensa(l: L, { eixo, joelho }: { eixo: number; joelho: number }): ReturnType<Esqueleto['pe']> {
+    const giro = this.inclinar(-90 - eixo)
+    const direcao = new Vector3(0, -1, 0).applyQuaternion(giro)
+    const tornozelo = this.posicao(`thigh_${l}`).addScaledVector(direcao, this.alcance(l, joelho))
+    return { tornozelo, giro, dedos: giro, frente: FRENTE.clone().applyQuaternion(giro) }
+  }
+
   /** Perna no ar: ângulos em vez de um ponto de apoio */
-  private soltarPerna(l: L, { coxa, joelho }: { coxa: number; joelho: number }) {
+  private soltarPerna(l: L, { coxa, joelho, pe = 20 }: { coxa: number; joelho: number; pe?: number }) {
     this.orientar(`thigh_${l}`, this.inclinar(-coxa))
     this.orientar(`calf_${l}`, this.inclinar(joelho - coxa))
-    // Pé relaxado, com a ponta um pouco caída
-    this.orientar(`foot_${l}`, this.inclinar(joelho - coxa + 20))
-    this.orientar(`ball_${l}`, this.inclinar(joelho - coxa + 20))
+    this.orientar(`foot_${l}`, this.inclinar(joelho - coxa + pe))
+    this.orientar(`ball_${l}`, this.inclinar(joelho - coxa + pe))
   }
 
   private inclinar(graus: number) {
@@ -138,11 +157,14 @@ export class Esqueleto {
 
   private colocarTronco({ tronco }: Pose) {
     for (const nome of ['spine_01', 'spine_02', 'spine_03']) this.orientar(nome, this.inclinar(tronco))
-    this.orientar('neck_01', this.inclinar(tronco * 0.5))
-    this.orientar('Head', this.inclinar(0))
+    // Olha para a frente; reclinado, a cabeça descansa quase na linha do encosto
+    this.orientar('neck_01', this.inclinar(tronco * (tronco < 0 ? 0.8 : 0.5)))
+    this.orientar('Head', this.inclinar(tronco < 0 ? tronco * 0.55 : 0))
   }
 
-  private colocarPerna(l: L, pe: ReturnType<Esqueleto['pe']>) {
+  private colocarPerna(l: L, perna: PernaPose) {
+    if (perna.modo === 'solta') return this.soltarPerna(l, perna)
+    const pe = perna.modo === 'pe' ? this.pe(l, perna) : this.peNaPrensa(l, perna)
     const [coxa, canela, pes] = [`thigh_${l}`, `calf_${l}`, `foot_${l}`]
     const quadril = this.posicao(coxa)
     const { meio, fim, eixo } = dobrar(quadril, pe.tornozelo, this.comprimento(coxa, canela), this.comprimento(canela, pes), pe.frente)
@@ -158,7 +180,7 @@ export class Esqueleto {
     const s = l === 'l' ? 1 : -1
     const [ombro, cotovelo, mao] = [`upperarm_${l}`, `lowerarm_${l}`, `hand_${l}`]
     // Ombros relaxados: o modelo vem de braços abertos, com a clavícula erguida
-    const tronco = this.ossos.get('spine_03')!.getWorldQuaternion(new Quaternion()).multiply(this.repouso.get('spine_03')!.q.clone().invert())
+    const tronco = this.giro('spine_03')
     this.orientar(`clavicle_${l}`, tronco.clone().multiply(new Quaternion().setFromAxisAngle(FRENTE, -s * MathUtils.degToRad(8))))
 
     let alvo: Vector3, dedos: Vector3, palma: Vector3, polo: Vector3
@@ -167,6 +189,17 @@ export class Esqueleto {
       dedos = new Vector3(-s * 0.15, 1, 0)
       palma = new Vector3(0, 0, 1)
       polo = new Vector3(s * 0.7, -1, -0.2)
+    } else if (maos.modo === 'banco') {
+      const doCorpo = (x: number, y: number, z: number) => new Vector3(x, y, z).applyQuaternion(tronco)
+      alvo = this.posicao(`thigh_${l}`).add(doCorpo(s * 0.17, 0.05, 0.04))
+      dedos = doCorpo(0, -1, 0.35)
+      palma = new Vector3(-s, 0, 0)
+      polo = doCorpo(s * 0.4, 0, -1)
+    } else if (maos.modo === 'ombros') {
+      alvo = this.posicao(ombro).add(new Vector3(-s * 0.02, 0.0, 0.27))
+      dedos = new Vector3(0, 1, 0.25)
+      palma = new Vector3(-s, 0, 0)
+      polo = new Vector3(s * 0.35, -1, 0)
     } else if (maos.modo === 'frente') {
       const angulo = MathUtils.degToRad(maos.angulo)
       dedos = new Vector3(s * 0.08, -Math.cos(angulo), Math.sin(angulo))

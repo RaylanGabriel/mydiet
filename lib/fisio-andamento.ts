@@ -1,7 +1,7 @@
 import { toLocalDateString } from '@/lib/date'
 import { descansoAntes, duracaoPasso, TROCA_SEG, type ItemCheckin, type Passo } from '@/lib/fisio'
 import type { FisioExercicio, Ritmo } from '@/lib/fisio-catalogo'
-import type { ItemFeito, Onde } from '@/lib/fisio-types'
+import type { ItemFeito, Onde, Tendao } from '@/lib/fisio-types'
 
 /** Etapas da execução: "pronto" espera o toque em Começar; "preparo" é a contagem curta para se posicionar */
 export type Etapa = 'pronto' | 'preparo' | 'fazendo' | 'descanso' | 'fim'
@@ -162,7 +162,40 @@ function nivelNoCiclo(ex: FisioExercicio, { parte, fracao }: { parte: Parte; fra
   return parte === 'sobe' ? f : 1 - f
 }
 
-const nivelParado = (ex: FisioExercicio) => (ex.comecaPor === 'desce' ? 1 : 0)
+/** Alturas dos saltos: 0 é agachado e 1 é o ponto mais alto */
+const EM_PE = 0.4
+const NO_CHAO = 0.5
+const nivelParado = (ex: FisioExercicio) => (ex.tipo === 'impulsao' ? EM_PE : ex.comecaPor === 'desce' ? 1 : 0)
+
+/** Salto sem ritmo guiado: serve só para mostrar o movimento */
+function nivelSalto(tendao: Tendao, s: number) {
+  const impulso = (t: number) => NO_CHAO * t ** 1.5
+  const voo = (t: number) => NO_CHAO + (1 - NO_CHAO) * (1 - (2 * t - 1) ** 2)
+  // [duração, altura ao longo dela]
+  const partes: [number, (t: number) => number][] =
+    tendao === 'aquiles'
+      ? // Saltinhos: quase sem parar no chão
+        [
+          [0.13, (t) => impulso(1 - t)],
+          [0.13, impulso],
+          [0.27, voo],
+        ]
+      : // Agacha devagar, salta, amortece e descansa entre um e outro
+        [
+          [0.6, (t) => EM_PE * (1 - suavizar(t))],
+          [0.22, impulso],
+          [0.4, voo],
+          [0.3, (t) => impulso(1 - t)],
+          [0.6, (t) => EM_PE * suavizar(t)],
+          [0.9, () => EM_PE],
+        ]
+  let t = s % partes.reduce((soma, [duracao]) => soma + duracao, 0)
+  for (const [duracao, altura] of partes) {
+    if (t < duracao) return altura(t / duracao)
+    t -= duracao
+  }
+  return EM_PE
+}
 
 /** O boneco segue o mesmo relógio do cronômetro. Com `mover` falso, só troca de posição, sem animar. */
 export function nivelMovimento(a: Andamento, agora: number, mover = true): number {
@@ -176,7 +209,9 @@ export function nivelMovimento(a: Andamento, agora: number, mover = true): numbe
   return suavizar(1 - restanteMs(a, agora) / ENTRADA_MS)
 }
 
-/** Antes de começar, o boneco repete o movimento para mostrar como é */
+/** O boneco repete o movimento para mostrar como é: antes de começar e nos exercícios sem tempo guiado */
+export const emDemonstracao = (a: Andamento) => a.etapa === 'pronto' || (a.etapa === 'fazendo' && !passoTemTempo(a.passos[a.indice]))
+
 export function nivelDemonstracao(ex: FisioExercicio, ms: number): number {
   const s = ms / 1000
   if (ex.ritmo) {
@@ -184,6 +219,7 @@ export function nivelDemonstracao(ex: FisioExercicio, ms: number): number {
     const ciclo = ex.ritmo.sobe + ex.ritmo.segura + ex.ritmo.desce
     return nivelNoCiclo(ex, noCiclo(ex.ritmo, ex.comecaPor, Math.max(0, (s % (ciclo + pausa)) - pausa)), true)
   }
+  if (ex.tipo === 'impulsao') return nivelSalto(ex.tendao, s)
   if (!ex.segundos) return nivelParado(ex)
   // 1 s parado, 1,5 s entrando, 3 s segurando, 1,5 s saindo
   const t = s % 7
