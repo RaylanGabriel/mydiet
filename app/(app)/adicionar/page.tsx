@@ -237,14 +237,21 @@ function MealForm() {
     })
 
   /** Lanche da manhã e ceia não têm tipo próprio: guardam o nome e o horário do plano */
-  const identidadeDoPlano = (meal: PlannedMeal) =>
-    meal.id === PLANO_POR_TIPO[selectedType][0]
-      ? { nome: nomeNoDia(meal), horario }
-      : { nome: meal.nome, horario: horarioEditado ? horario : meal.horario }
+  const identidadeDoPlano = (meal: PlannedMeal) => {
+    const tipo = mealTypes.find((t) => t.value === selectedType)!
+    const horarioPadrao = meal.id === PLANO_POR_TIPO[selectedType][0] ? tipo.defaultTime : meal.horario
+    return { nome: nomeNoDia(meal), horario: horarioEditado ? horario : horarioPadrao }
+  }
+
+  /** Itens da pessoa mais os do plano. Uma sugestão substitui a outra (quem mudou de café para almoço não comeu as duas) */
+  const comPlano = (meal: PlannedMeal) => [
+    ...items.filter((item) => preenchido(item) && !item.planoId),
+    ...itensDoPlano(meal),
+  ]
 
   const ajustarPlano = (meal: PlannedMeal) => {
     const { nome, horario: hora } = identidadeDoPlano(meal)
-    addItens(itensDoPlano(meal))
+    setItems(comPlano(meal))
     setNomeProprio({ tipo: selectedType, nome })
     setHorario(hora)
   }
@@ -264,7 +271,13 @@ function MealForm() {
   }
 
   const removeItem = (id: string) => {
-    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : [emptyItem()]))
+    const restantes = items.filter((item) => item.id !== id)
+    setItems(restantes.length > 0 ? restantes : [emptyItem()])
+    // Sem mais nada do plano, o nome e o horário dele ("Ceia", 21:30) também saem
+    if (!editId && items.some((item) => item.planoId) && !restantes.some((item) => item.planoId)) {
+      setNomeProprio(null)
+      if (!horarioEditado) setHorario(mealTypes.find((t) => t.value === selectedType)!.defaultTime)
+    }
   }
 
   const mudarMedido = (id: string, ref: Medido, quantidade: number) => {
@@ -439,10 +452,10 @@ function MealForm() {
                 sel={cardapio.sel}
                 opcoes={opcoesPlano}
                 onEscolher={setPlanoEscolhido}
-                jaRegistrada={registrada(sugestao)}
+                jaRegistrada={registrada(sugestao) ? nomeNoDia(sugestao) : null}
                 salvando={loading}
                 onComi={() =>
-                  void salvar([...items, ...itensDoPlano(sugestao)], { ...identidadeDoPlano(sugestao), concluida: true })
+                  void salvar(comPlano(sugestao), { ...identidadeDoPlano(sugestao), concluida: true })
                 }
                 onAjustar={() => ajustarPlano(sugestao)}
               />

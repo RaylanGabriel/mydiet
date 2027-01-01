@@ -67,7 +67,9 @@ export function medidoSalvo(
   const quantidade = parseQuantity(item.quantidade).medida
   if (quantidade == null) return null
   const foodId = planFoodByName(item.nome)
-  const ref = foodId ? medidoDoPlano(foodId, refeicoes) : BEBIDAS.find((b) => b.nome === item.nome)
+  const bebida = BEBIDAS.find((b) => b.nome === item.nome)
+  // O leite desnatado está nos dois: fica com as trocas do cardápio e as porções da bebida
+  const ref: Medido | undefined = foodId ? { ...medidoDoPlano(foodId, refeicoes), porcoes: bebida?.porcoes } : bebida
   if (!ref) return null
   const esperado = valoresDe(ref, quantidade)
   const igual = (['calorias', 'proteina', 'carboidratos', 'gordura'] as const).every(

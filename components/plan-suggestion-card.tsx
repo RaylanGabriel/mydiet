@@ -13,7 +13,8 @@ interface PlanSuggestionCardProps {
   /** Refeições do plano que cabem no tipo escolhido (ex.: café e lanche da manhã) */
   opcoes: PlannedMeal[]
   onEscolher: (id: MealId) => void
-  jaRegistrada: boolean
+  /** Nome com que esta refeição já aparece no dia */
+  jaRegistrada: string | null
   salvando: boolean
   onComi: () => void
   onAjustar: () => void
@@ -74,7 +75,7 @@ export function PlanSuggestionCard({
         })}
       </ul>
       {livres.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{livres.join('. ')}.</p>}
-      {jaRegistrada && <p className="mt-2 text-xs font-medium text-foreground">Você já registrou {meal.nome.toLowerCase()} neste dia.</p>}
+      {jaRegistrada && <p className="mt-2 text-xs font-medium text-foreground">Você já registrou {jaRegistrada.toLowerCase()} neste dia.</p>}
 
       <div className="mt-4 flex gap-2">
         <Button type="button" onClick={onComi} disabled={salvando} className="h-11 flex-1 rounded-xl">

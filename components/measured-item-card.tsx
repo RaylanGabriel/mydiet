@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ArrowLeftRight, Minus, Plus, Search, Trash2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { trocasEquivalentes } from '@/lib/meal-plan'
@@ -22,6 +22,7 @@ interface MeasuredItemCardProps {
 export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBuscarOutro }: MeasuredItemCardProps) {
   const id = useId()
   const [trocando, setTrocando] = useState(false)
+  const trocarRef = useRef<HTMLButtonElement>(null)
   // Texto enquanto a pessoa digita; null = mostra a quantidade atual
   const [texto, setTexto] = useState<string | null>(null)
 
@@ -31,10 +32,15 @@ export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBus
   const { foodId, refeicoes = [] } = medido
   const trocas = trocando && foodId ? trocasEquivalentes(foodId, quantidade, refeicoes) : []
 
-  const mudar = (valor: number) => onChange(medido, Math.min(MAXIMO, valor))
+  const mudar = (valor: number, ref = medido) => onChange(ref, Math.min(MAXIMO, valor))
   // Vai para o múltiplo seguinte: de 75 g, o + leva a 80 e o - a 70
-  const somar = () => mudar((Math.floor(quantidade / passo) + 1) * passo)
-  const subtrair = () => mudar(Math.max(passo, (Math.ceil(quantidade / passo) - 1) * passo))
+  const andar = (valor: number) => {
+    // No iPhone, tocar no botão não tira o foco do campo: o texto digitado ficaria por cima
+    setTexto(null)
+    mudar(valor)
+  }
+  const somar = () => andar((Math.floor(quantidade / passo) + 1) * passo)
+  const subtrair = () => andar(Math.max(passo, (Math.ceil(quantidade / passo) - 1) * passo))
 
   return (
     <div className="rounded-2xl border border-border bg-card p-3.5">
@@ -79,6 +85,12 @@ export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBus
                 if (n > 0) mudar(n)
               }}
               onBlur={() => setTexto(null)}
+              onKeyDown={(e) => {
+                // Enter só confirma a quantidade; sem isto, enviaria a refeição
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                e.currentTarget.blur()
+              }}
               className="h-9 w-16 rounded-lg bg-background px-1 text-center tabular-nums"
             />
             {medido.medida}
@@ -86,8 +98,9 @@ export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBus
           <button
             type="button"
             onClick={somar}
+            disabled={quantidade >= MAXIMO}
             aria-label={`Aumentar ${medido.nome}`}
-            className="toque flex size-11 items-center justify-center rounded-full"
+            className="toque flex size-11 items-center justify-center rounded-full disabled:opacity-40"
           >
             <Plus className="size-4" aria-hidden="true" />
           </button>
@@ -95,6 +108,7 @@ export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBus
 
         {foodId && (
           <button
+            ref={trocarRef}
             type="button"
             onClick={() => setTrocando(!trocando)}
             aria-expanded={trocando}
@@ -121,8 +135,10 @@ export function MeasuredItemCard({ medido, quantidade, onChange, onRemove, onBus
                     <button
                       type="button"
                       onClick={() => {
-                        onChange(novo, troca.gramas)
+                        setTexto(null)
+                        mudar(troca.gramas, novo)
                         setTrocando(false)
+                        trocarRef.current?.focus({ preventScroll: true })
                       }}
                       className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"
                     >

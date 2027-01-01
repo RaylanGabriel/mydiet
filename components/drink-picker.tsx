@@ -54,19 +54,17 @@ export function DrinkPicker({ onAdd, onAddManual }: DrinkPickerProps) {
             ;(e.currentTarget as HTMLElement).focus()
           }}
         >
-          {/* Montado só enquanto aberto: cada abertura começa do zero */}
-          {open && (
-            <DrinkForm
-              onAdd={(bebida, ml) => {
-                onAdd(bebida, ml)
-                setOpen(false)
-              }}
-              onAddManual={(nome) => {
-                onAddManual(nome)
-                setOpen(false)
-              }}
-            />
-          )}
+          {/* O Sheet desmonta o conteúdo depois de fechar: cada abertura começa do zero */}
+          <DrinkForm
+            onAdd={(bebida, ml) => {
+              onAdd(bebida, ml)
+              setOpen(false)
+            }}
+            onAddManual={(nome) => {
+              onAddManual(nome)
+              setOpen(false)
+            }}
+          />
         </SheetContent>
       </Sheet>
     </>
@@ -158,8 +156,8 @@ function DrinkForm({ onAdd, onAddManual }: DrinkPickerProps) {
 
       <div className="flex-1 overflow-y-auto px-4 pb-6">
         <ul className="divide-y divide-border">
-          {lista.map((bebida) => (
-            <Linha key={bebida.nome} bebida={bebida} onClick={() => setEscolhida(bebida)} />
+          {lista.map((bebida, i) => (
+            <Linha key={`${bebida.nome}-${i}`} bebida={bebida} onClick={() => setEscolhida(bebida)} />
           ))}
         </ul>
 
@@ -177,8 +175,8 @@ function DrinkForm({ onAdd, onAddManual }: DrinkPickerProps) {
             {daIa && daIa.bebidas.length > 0 ? (
               <>
                 <ul className="divide-y divide-border">
-                  {daIa.bebidas.map((bebida) => (
-                    <Linha key={bebida.nome} bebida={bebida} onClick={() => void escolherDaIa(bebida)} />
+                  {daIa.bebidas.map((bebida, i) => (
+                    <Linha key={`${bebida.nome}-${i}`} bebida={bebida} onClick={() => void escolherDaIa(bebida)} />
                   ))}
                 </ul>
                 <p className="mt-1 text-xs text-muted-foreground">Estimativa da IA, confira se possível.</p>
