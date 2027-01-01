@@ -8,6 +8,7 @@ import { SearchResultsSkeleton } from '@/components/search-results-skeleton'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { createClient } from '@/lib/supabase/client'
+import { useCommonFoods } from '@/hooks/use-common-foods'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { quantityRatio } from '@/lib/quantity'
 import { cn } from '@/lib/utils'
@@ -119,16 +120,7 @@ export function FoodAutocomplete({
   const [aiLoading, setAiLoading] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
 
-  const { data: foods = [], isLoading } = useSWR<CommonFood[]>(
-    'common-foods',
-    async () => {
-      const supabase = createClient()
-      const { data, error } = await supabase.from('common_foods').select('*').order('nome')
-      if (error) throw error
-      return (data ?? []).map((food) => ({ ...food, source: 'supabase' as const }))
-    },
-    { revalidateOnFocus: false },
-  )
+  const { foods, isLoading } = useCommonFoods()
 
   const fuse = useMemo(
     () =>

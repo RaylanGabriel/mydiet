@@ -95,6 +95,8 @@ export interface MealDraft {
   nome: string
   horario: string
   ordem: number
+  /** Refeição nova que já entra marcada como feita */
+  concluida?: boolean
   items: MealItemDraft[]
 }
 
@@ -140,7 +142,7 @@ export async function saveMeal(draft: MealDraft): Promise<string> {
   try {
     const { error } = editando
       ? await supabase.from('meals').update(campos).eq('id', mealId)
-      : await supabase.from('meals').upsert({ ...campos, id: mealId, user_id: userId, data: draft.data, concluida: false })
+      : await supabase.from('meals').upsert({ ...campos, id: mealId, user_id: userId, data: draft.data, concluida: draft.concluida ?? false })
     if (error) throw error
 
     if (rows.length > 0) {

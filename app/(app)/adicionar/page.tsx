@@ -1,18 +1,25 @@
 'use client'
 
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { formatFullDate, toLocalDateString } from '@/lib/date'
 import { cn } from '@/lib/utils'
-import { fetchMeal, saveMeal } from '@/hooks/use-meals'
+import { useCardapio } from '@/hooks/use-cardapio'
+import { fetchMeal, saveMeal, useMeals } from '@/hooks/use-meals'
+import { useProfile } from '@/hooks/use-profile'
+import { calculateNutritionPlan, getBodyData } from '@/lib/fitness-plan'
+import { selectedPortion, type MealId, type PlannedMeal } from '@/lib/meal-plan'
+import { medidoDoPlano, medidoSalvo, textoQuantidade, valoresDe, type Medido } from '@/lib/medido'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { FoodAutocomplete, foodFromSavedItem } from '@/components/food-autocomplete'
 import { FoodPhotoScanner, type DetectedFood } from '@/components/food-photo-scanner'
-import { DrinkPicker, type DrinkItem } from '@/components/drink-picker'
+import { DrinkPicker } from '@/components/drink-picker'
+import { MeasuredItemCard } from '@/components/measured-item-card'
+import { PlanSuggestionCard } from '@/components/plan-suggestion-card'
 import { ArrowLeft, BookOpen, ChevronDown, Plus, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import type { CommonFood, MealType } from '@/lib/types'
@@ -25,6 +32,15 @@ const mealTypes: { value: MealType; label: string; defaultTime: string }[] = [
   { value: 'janta', label: 'Janta', defaultTime: '21:00' },
 ]
 
+/** Refeições do cardápio que cabem em cada tipo; a primeira é a principal */
+const PLANO_POR_TIPO: Record<MealType, MealId[]> = {
+  cafe_manha: ['cafe', 'lanche_manha'],
+  almoco: ['almoco'],
+  lanche_tarde: ['lanche_tarde'],
+  cafe_tarde: ['lanche_tarde'],
+  janta: ['jantar', 'ceia'],
+}
+
 interface MealItemInput {
   /** Chave local do formulário */
   id: string
@@ -32,6 +48,10 @@ interface MealItemInput {
   dbId?: string
   /** Base para recalcular os macros de um item salvo ao mudar a quantidade */
   initialFood?: CommonFood | null
+  /** Alimento do cardápio ou bebida da lista: só a quantidade é ajustada */
+  medido?: { ref: Medido; quantidade: number }
+  /** Refeição do cardápio de onde o item veio */
+  planoId?: MealId
   nome: string
   quantidade: string
   calorias: number
@@ -40,8 +60,10 @@ interface MealItemInput {
   gordura: number
 }
 
+const novoItemId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+
 const emptyItem = (): MealItemInput => ({
-  id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  id: novoItemId(),
   nome: '',
   quantidade: '100g',
   calorias: 0,
@@ -49,6 +71,15 @@ const emptyItem = (): MealItemInput => ({
   carboidratos: 0,
   gordura: 0,
 })
+
+const camposMedidos = (ref: Medido, quantidade: number) => ({
+  medido: { ref, quantidade },
+  nome: ref.nome,
+  quantidade: textoQuantidade(ref, quantidade),
+  ...valoresDe(ref, quantidade),
+})
+
+const preenchido = (item: MealItemInput) => item.nome.trim() !== ''
 
 /** Refeição mais provável para a hora atual */
 function tipoPelaHora(hora: number): MealType {
@@ -88,12 +119,39 @@ function MealForm() {
   const [novoId] = useState(() => crypto.randomUUID())
   const [selectedType, setSelectedType] = useState<MealType>(mealTypes[0].value)
   const [horario, setHorario] = useState(mealTypes[0].defaultTime)
+  /** A pessoa mudou o horário: a sugestão do plano não pode trocá-lo */
+  const [horarioEditado, setHorarioEditado] = useState(false)
   // id fixo no primeiro: um id sorteado seria diferente no servidor e no navegador
   const [items, setItems] = useState<MealItemInput[]>([{ ...emptyItem(), id: 'primeiro' }])
 
   /** Itens com os campos de calorias e macros abertos para digitar */
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const abrirValores = (id: string, aberto: boolean) => setAbertos((prev) => ({ ...prev, [id]: aberto }))
+
+  /** Nome diferente do tipo ("Lanche da manhã", "Ceia"); deixa de valer se o tipo mudar */
+  const [nomeProprio, setNomeProprio] = useState<{ tipo: MealType; nome: string } | null>(null)
+  const nomeRefeicao =
+    nomeProprio?.tipo === selectedType ? nomeProprio.nome : mealTypes.find((t) => t.value === selectedType)!.label
+
+  // ---- Sugestão do plano (só em refeição nova) ----
+  const { profile, isLoading: profileLoading } = useProfile()
+  const plano = useMemo(() => {
+    const corpo = getBodyData(profile)
+    return corpo ? calculateNutritionPlan(corpo) : null
+  }, [profile])
+  const cardapio = useCardapio(plano)
+  const { meals: doDia, isLoading: diaLoading } = useMeals(data)
+  const [planoEscolhido, setPlanoEscolhido] = useState<MealId | null>(null)
+
+  const opcoesPlano = cardapio.meals.filter((meal) => PLANO_POR_TIPO[selectedType].includes(meal.id))
+  const nomeNoDia = (meal: PlannedMeal) =>
+    meal.id === PLANO_POR_TIPO[selectedType][0] ? mealTypes.find((t) => t.value === selectedType)!.label : meal.nome
+  const registrada = (meal: PlannedMeal) =>
+    doDia.some((m) => m.tipo === selectedType && m.nome.toLowerCase() === nomeNoDia(meal).toLowerCase())
+  // Com o café já registrado, sugere o lanche da manhã
+  const sugestao =
+    opcoesPlano.find((meal) => meal.id === planoEscolhido) ?? opcoesPlano.find((meal) => !registrada(meal)) ?? opcoesPlano[0]
+  const mostrarSugestao = !editId && !!sugestao && !items.some((item) => item.planoId === sugestao.id)
 
   // Refeição nova: já vem no tipo da hora. Em efeito porque o servidor está em outro fuso.
   useEffect(() => {
@@ -118,6 +176,7 @@ function MealForm() {
         setData(meal.data)
         setSelectedType(meal.tipo)
         setHorario(meal.horario.slice(0, 5))
+        setNomeProprio({ tipo: meal.tipo, nome: meal.nome })
         setItems(
           meal.items.length > 0
             ? meal.items.map((item) => {
@@ -129,7 +188,13 @@ function MealForm() {
                   carboidratos: Number(item.carboidratos ?? 0),
                   gordura: Number(item.gordura ?? 0),
                 }
-                return { id: item.id, dbId: item.id, initialFood: foodFromSavedItem(values), ...values }
+                return {
+                  id: item.id,
+                  dbId: item.id,
+                  initialFood: foodFromSavedItem(values),
+                  medido: medidoSalvo(values, PLANO_POR_TIPO[meal.tipo]) ?? undefined,
+                  ...values,
+                }
               })
             : [emptyItem()],
         )
@@ -148,24 +213,40 @@ function MealForm() {
   const handleTypeChange = (type: MealType) => {
     setSelectedType(type)
     const mealType = mealTypes.find((t) => t.value === type)
-    if (mealType && !editId) setHorario(mealType.defaultTime)
+    if (mealType && !editId) {
+      setHorario(mealType.defaultTime)
+      setHorarioEditado(false)
+    }
   }
 
   const addItem = () => setItems((prev) => [...prev, emptyItem()])
 
-  const addDrink = (drink: DrinkItem) => {
-    setItems((prev) => [
-      ...prev.filter((item) => item.nome.trim() !== ''),
-      {
-        id: drink.id,
-        nome: drink.nome,
-        quantidade: drink.quantidade,
-        calorias: drink.calorias,
-        proteina: drink.proteina,
-        carboidratos: drink.carboidratos,
-        gordura: drink.gordura,
-      },
-    ])
+  const addItens = (novos: MealItemInput[]) => setItems((prev) => [...prev.filter(preenchido), ...novos])
+
+  const addManual = (nome: string) => {
+    const item = { ...emptyItem(), nome, quantidade: '200 ml' }
+    addItens([item])
+    abrirValores(item.id, true)
+  }
+
+  const itensDoPlano = (meal: PlannedMeal): MealItemInput[] =>
+    meal.itens.flatMap((item) => {
+      const porcao = selectedPortion(item, cardapio.sel)
+      if (!porcao) return []
+      return [{ id: novoItemId(), planoId: meal.id, ...camposMedidos(medidoDoPlano(porcao.foodId, [meal.id]), porcao.gramas) }]
+    })
+
+  /** Lanche da manhã e ceia não têm tipo próprio: guardam o nome e o horário do plano */
+  const identidadeDoPlano = (meal: PlannedMeal) =>
+    meal.id === PLANO_POR_TIPO[selectedType][0]
+      ? { nome: nomeNoDia(meal), horario }
+      : { nome: meal.nome, horario: horarioEditado ? horario : meal.horario }
+
+  const ajustarPlano = (meal: PlannedMeal) => {
+    const { nome, horario: hora } = identidadeDoPlano(meal)
+    addItens(itensDoPlano(meal))
+    setNomeProprio({ tipo: selectedType, nome })
+    setHorario(hora)
   }
 
   const addDetectedItems = (detected: DetectedFood[]) => {
@@ -179,11 +260,23 @@ function MealForm() {
       carboidratos: d.carboidratos,
       gordura: d.gordura,
     }))
-    setItems((prev) => [...prev.filter((item) => item.nome.trim() !== ''), ...newItems])
+    addItens(newItems)
   }
 
   const removeItem = (id: string) => {
-    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : prev))
+    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : [emptyItem()]))
+  }
+
+  const mudarMedido = (id: string, ref: Medido, quantidade: number) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...camposMedidos(ref, quantidade) } : item)))
+  }
+
+  /** Troca por um alimento fora do cardápio: o item vira um campo de busca vazio */
+  const buscarOutro = (id: string) => {
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...emptyItem(), id, dbId: item.dbId, planoId: item.planoId } : item)),
+    )
+    requestAnimationFrame(() => document.getElementById(`nome-${id}`)?.focus())
   }
 
   // Forma funcional: o autocomplete dispara várias atualizações seguidas
@@ -208,17 +301,19 @@ function MealForm() {
     { calorias: 0, proteina: 0, carboidratos: 0, gordura: 0 },
   )
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const salvar = async (
+    lista: MealItemInput[],
+    { nome, horario: hora, concluida }: { nome: string; horario: string; concluida?: boolean },
+  ) => {
     if (submittingRef.current) return
 
-    const preenchidos = items.filter((item) => item.nome.trim() !== '')
+    const preenchidos = lista.filter(preenchido)
     if (preenchidos.length === 0) {
       toast.error('Adicione pelo menos um alimento', { description: 'Busque pelo nome ou tire uma foto do prato.' })
       return
     }
     // Zero pode estar certo (água, chá), então só pergunta uma vez
-    const semCalorias = preenchidos.filter((item) => !item.calorias && !abertos[item.id])
+    const semCalorias = preenchidos.filter((item) => !item.medido && !item.calorias && !abertos[item.id])
     if (semCalorias.length > 0) {
       setAbertos((prev) => ({ ...prev, ...Object.fromEntries(semCalorias.map((item) => [item.id, true])) }))
       toast(`${semCalorias[0].nome} está sem calorias`, {
@@ -232,22 +327,21 @@ function MealForm() {
 
     let success = false
     try {
-      const mealType = mealTypes.find((t) => t.value === selectedType)!
-      const validItems = preenchidos
       await saveMeal({
         id: editId ?? undefined,
         novoId,
         data,
         tipo: selectedType,
-        nome: mealType.label,
-        horario,
+        nome,
+        horario: hora,
+        concluida,
         ordem: mealTypes.findIndex((t) => t.value === selectedType),
-        items: validItems,
+        items: preenchidos,
       })
 
       success = true
       toast.success(editId ? 'Refeição atualizada' : 'Refeição salva', {
-        description: `${mealType.label}, ${Math.round(totals.calorias)} kcal.`,
+        description: `${nome}, ${Math.round(preenchidos.reduce((soma, item) => soma + (item.calorias || 0), 0))} kcal.`,
       })
       router.push(data === today ? '/dashboard' : `/dashboard?data=${data}`)
     } catch (error) {
@@ -266,6 +360,11 @@ function MealForm() {
         setLoading(false)
       }
     }
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    void salvar(items, { nome: nomeRefeicao, horario })
   }
 
   const backHref = data === today ? '/dashboard' : `/dashboard?data=${data}`
@@ -323,35 +422,75 @@ function MealForm() {
                 type="time"
                 aria-label="Horário"
                 value={horario}
-                onChange={(e) => setHorario(e.target.value)}
+                onChange={(e) => {
+                  setHorario(e.target.value)
+                  setHorarioEditado(true)
+                }}
                 className="h-10 w-28 rounded-full px-3.5"
                 required
               />
             </div>
 
+            {!editId && (profileLoading || diaLoading || !cardapio.loaded) ? (
+              <Skeleton className="h-56 rounded-2xl" />
+            ) : mostrarSugestao ? (
+              <PlanSuggestionCard
+                meal={sugestao}
+                sel={cardapio.sel}
+                opcoes={opcoesPlano}
+                onEscolher={setPlanoEscolhido}
+                jaRegistrada={registrada(sugestao)}
+                salvando={loading}
+                onComi={() =>
+                  void salvar([...items, ...itensDoPlano(sugestao)], { ...identidadeDoPlano(sugestao), concluida: true })
+                }
+                onAjustar={() => ajustarPlano(sugestao)}
+              />
+            ) : !editId && profile && !plano ? (
+              <p className="text-sm text-muted-foreground">
+                <Link href="/plano" className="font-medium text-primary underline-offset-4 hover:underline">
+                  Monte seu plano
+                </Link>{' '}
+                para registrar as refeições sugeridas com um toque.
+              </p>
+            ) : null}
+
             <section aria-labelledby="alimentos-title" className="space-y-2.5">
               <h2 id="alimentos-title" className="font-semibold">
                 Alimentos
               </h2>
-              {items.map((item, index) => (
-                <ItemCard
-                  key={item.id}
-                  item={item}
-                  index={index}
-                  aberto={!!abertos[item.id]}
-                  onAbrir={(aberto) => abrirValores(item.id, aberto)}
-                  onRemove={items.length > 1 ? () => removeItem(item.id) : undefined}
-                  onField={(field, value) => updateItem(item.id, field, value)}
-                  onValues={(values) => updateItemValues(item.id, values)}
-                />
-              ))}
+              {items.map((item, index) =>
+                item.medido ? (
+                  <MeasuredItemCard
+                    key={item.id}
+                    medido={item.medido.ref}
+                    quantidade={item.medido.quantidade}
+                    onChange={(ref, quantidade) => mudarMedido(item.id, ref, quantidade)}
+                    onRemove={() => removeItem(item.id)}
+                    onBuscarOutro={() => buscarOutro(item.id)}
+                  />
+                ) : (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    index={index}
+                    aberto={!!abertos[item.id]}
+                    onAbrir={(aberto) => abrirValores(item.id, aberto)}
+                    onRemove={items.length > 1 ? () => removeItem(item.id) : undefined}
+                    onField={(field, value) => updateItem(item.id, field, value)}
+                    onValues={(values) => updateItemValues(item.id, values)}
+                  />
+                ),
+              )}
               <Button type="button" variant="secondary" onClick={addItem} className="h-11 w-full rounded-xl">
                 <Plus className="size-4" aria-hidden="true" />
                 Mais um alimento
               </Button>
+              <DrinkPicker
+                onAdd={(bebida, ml) => addItens([{ id: novoItemId(), ...camposMedidos(bebida, ml) }])}
+                onAddManual={addManual}
+              />
             </section>
-
-            <DrinkPicker onAdd={addDrink} />
 
             <FoodPhotoScanner onAddItems={addDetectedItems} />
           </div>

@@ -6,21 +6,17 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
+import { useCardapio } from '@/hooks/use-cardapio'
 import type { NutritionPlan } from '@/lib/fitness-plan'
 import {
   MEAL_COUNT_OPTIONS,
   PAPEL_LABEL,
-  buildMealPlan,
   mealTotals,
   selectedPortion,
   sumMacros,
-  type MealCount,
   type MealItem,
   type Papel,
-  type SwapSelection,
 } from '@/lib/meal-plan'
-
-const STORAGE_KEY = 'mydiet-cardapio'
 
 const PAPEL_DOT: Record<Papel, string> = {
   proteina: 'bg-primary',
@@ -34,22 +30,10 @@ const PAPEL_DOT: Record<Papel, string> = {
 
 const fmt = (n: number) => Math.round(n).toLocaleString('pt-BR')
 
-function readStored(): { refeicoes?: MealCount; sel?: SwapSelection } {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : {}
-  } catch {
-    return {}
-  }
-}
-
 export function MealPlanCard({ plan }: { plan: NutritionPlan }) {
-  const defaultCount: MealCount = plan.calorias > 2800 ? 6 : 5
-  const [refeicoes, setRefeicoes] = useState<MealCount>(defaultCount)
-  const [sel, setSel] = useState<SwapSelection>({})
+  const { meals, refeicoes, setRefeicoes, sel, setSel } = useCardapio(plan)
   const [aberto, setAberto] = useState<string | null>(null)
   const [gerando, setGerando] = useState(false)
-  const [loaded, setLoaded] = useState(false)
   // Módulo do PDF pré-carregado: no toque, o PDF é gerado e compartilhado sem
   // esperar download de código (o iPhone exige isso para abrir o compartilhamento)
   const pdfModule = useRef<typeof import('@/lib/diet-pdf') | null>(null)
@@ -64,26 +48,6 @@ export function MealPlanCard({ plan }: { plan: NutritionPlan }) {
       })
   }, [])
 
-  useEffect(() => {
-    const stored = readStored()
-    if (stored.refeicoes && MEAL_COUNT_OPTIONS.includes(stored.refeicoes)) setRefeicoes(stored.refeicoes)
-    if (stored.sel && typeof stored.sel === 'object') setSel(stored.sel)
-    setLoaded(true)
-  }, [])
-
-  useEffect(() => {
-    if (!loaded) return
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ refeicoes, sel }))
-    } catch {
-      // Sem armazenamento local: as escolhas valem só nesta visita
-    }
-  }, [refeicoes, sel, loaded])
-
-  const meals = useMemo(
-    () => buildMealPlan({ calorias: plan.calorias, proteina_g: plan.proteina_g }, refeicoes),
-    [plan.calorias, plan.proteina_g, refeicoes],
-  )
   const dia = useMemo(() => sumMacros(meals.map((m) => mealTotals(m, sel))), [meals, sel])
   const fechaMeta = dia.kcal >= plan.calorias * 0.93
 
