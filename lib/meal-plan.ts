@@ -17,8 +17,8 @@ interface Food {
   c: number
   g: number
   medida?: 'g' | 'ml'
-  /** Alimentos contados por unidade (ovo, pão, fruta) */
-  unidade?: { g: number; singular: string; plural: string }
+  /** Alimentos contados por unidade (ovo, pão, fruta). `conta` é a medida sem o nome do alimento; ausente = unidade */
+  unidade?: { g: number; singular: string; plural: string; conta?: [singular: string, plural: string] }
   min: number
   max: number
 }
@@ -72,7 +72,7 @@ const FOODS = {
     p: 9.4,
     c: 49.9,
     g: 3.7,
-    unidade: { g: 25, singular: 'fatia de pão de forma integral', plural: 'fatias de pão de forma integral' },
+    unidade: { g: 25, singular: 'fatia de pão de forma integral', plural: 'fatias de pão de forma integral', conta: ['fatia', 'fatias'] },
     min: 25,
     max: 125,
   },
@@ -127,14 +127,14 @@ const FOODS = {
     c: 0,
     g: 100,
     medida: 'ml',
-    unidade: { g: 5, singular: 'colher de chá de azeite', plural: 'colheres de chá de azeite' },
+    unidade: { g: 5, singular: 'colher de chá de azeite', plural: 'colheres de chá de azeite', conta: ['colher de chá', 'colheres de chá'] },
     min: 5,
     max: 10,
   },
   pasta_amendoim: { nome: 'pasta de amendoim', kcal: 588, p: 25, c: 20, g: 50, min: 10, max: 30 },
 } satisfies Record<string, Food>
 
-type FoodId = keyof typeof FOODS
+export type FoodId = keyof typeof FOODS
 
 export type Papel = 'proteina' | 'carboidrato' | 'leguminosa' | 'fruta' | 'gordura' | 'vegetais' | 'bebida'
 
@@ -158,7 +158,7 @@ type Slot =
   /** Item sem quantidade */
   | { papel: Papel; modo: 'livre'; texto: string; detalhe?: string }
 
-type MealId = 'cafe' | 'lanche_manha' | 'almoco' | 'lanche_tarde' | 'jantar' | 'ceia'
+export type MealId = 'cafe' | 'lanche_manha' | 'almoco' | 'lanche_tarde' | 'jantar' | 'ceia'
 
 const MEALS: Record<MealId, { nome: string; horario: string; slots: Slot[] }> = {
   cafe: {
@@ -284,6 +284,9 @@ export interface Portion {
   texto: string
   /** Nome curto do alimento, para a lista de trocas */
   alimento: string
+  foodId: FoodId
+  /** g ou ml */
+  gramas: number
   macros: Macros
 }
 
@@ -319,16 +322,19 @@ export function sumMacros(list: Macros[]): Macros {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 
 /** Arredonda para uma medida fácil de pesar (unidades inteiras, 5 g ou 10 g). */
-function roundPortion(food: Food, grams: number): number {
-  const g = clamp(grams, food.min, food.max)
-  if (food.unidade) {
-    const n = Math.max(1, Math.round(g / food.unidade.g))
-    return Math.min(n * food.unidade.g, Math.max(food.unidade.g, food.max))
-  }
+function arredondar(food: Food, g: number): number {
+  if (food.unidade) return Math.max(1, Math.round(g / food.unidade.g)) * food.unidade.g
   return g < 60 ? Math.max(5, Math.round(g / 5) * 5) : Math.round(g / 10) * 10
 }
 
-function portion(food: Food, grams: number): Portion {
+/** Arredonda respeitando os limites de porção do cardápio. */
+function roundPortion(food: Food, grams: number): number {
+  const g = arredondar(food, clamp(grams, food.min, food.max))
+  return food.unidade ? Math.min(g, Math.max(food.unidade.g, food.max)) : g
+}
+
+function portion(foodId: FoodId, grams: number): Portion {
+  const food: Food = FOODS[foodId]
   const unidadeMedida = food.medida ?? 'g'
   let texto: string
   if (food.unidade) {
@@ -337,7 +343,7 @@ function portion(food: Food, grams: number): Portion {
   } else {
     texto = `${grams} ${unidadeMedida} de ${food.nome}`
   }
-  return { texto, alimento: food.nome, macros: macrosOf(food, grams) }
+  return { texto, alimento: food.nome, foodId, gramas: grams, macros: macrosOf(food, grams) }
 }
 
 /** Gramas de `alt` equivalentes a `grams` de `base`. */
@@ -411,12 +417,12 @@ function buildMeal(id: MealId, percentual: number, alvo: Macros, escala: number)
     const ordem = i === iComp && compIdx > 0 ? [s.opcoes[compIdx], ...s.opcoes.filter((_, j) => j !== compIdx)] : s.opcoes
     const base = FOODS[ordem[0]]
     const g = gramas.get(i) ?? base.min
-    const sugestao = portion(base, g)
+    const sugestao = portion(ordem[0], g)
     const porProteina = s.modo === 'proteina'
     const ref = porProteina ? sugestao.macros.p : sugestao.macros.kcal
     const trocas = ordem.slice(1).flatMap((fid) => {
       const alt = FOODS[fid]
-      const troca = portion(alt, roundPortion(alt, equivalent(base, g, alt, porProteina)))
+      const troca = portion(fid, roundPortion(alt, equivalent(base, g, alt, porProteina)))
       const valor = porProteina ? troca.macros.p : troca.macros.kcal
       return ref > 0 && Math.abs(valor - ref) / ref > TOLERANCIA_TROCA ? [] : [troca]
     })
@@ -466,4 +472,54 @@ export function selectedPortion(item: MealItem, sel: SwapSelection): Portion | n
 
 export function mealTotals(meal: PlannedMeal, sel: SwapSelection): Macros {
   return sumMacros(meal.itens.map((it) => selectedPortion(it, sel)?.macros ?? ZERO))
+}
+
+// ---- Registro da refeição: o que a pessoa comeu, com gramas livres ----
+
+const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** Alimento do cardápio como referência por 100 g (ou 100 ml) para registrar. */
+export function planFood(foodId: FoodId) {
+  const food: Food = FOODS[foodId]
+  return {
+    nome: capitalizar(food.nome),
+    por100: { kcal: food.kcal, p: food.p, c: food.c, g: food.g } satisfies Macros,
+    medida: food.medida ?? ('g' as const),
+    unidade: food.unidade && {
+      g: food.unidade.g,
+      singular: food.unidade.conta?.[0] ?? 'unidade',
+      plural: food.unidade.conta?.[1] ?? 'unidades',
+    },
+  }
+}
+
+/** Alimento do cardápio pelo nome com que foi registrado. */
+export function planFoodByName(nome: string): FoodId | null {
+  const alvo = nome.trim().toLowerCase()
+  return (Object.keys(FOODS) as FoodId[]).find((id) => FOODS[id].nome === alvo) ?? null
+}
+
+/**
+ * Trocas equivalentes a `gramas` do alimento, entre os que o cardápio oferece
+ * no mesmo lugar do prato. `refeicoes` diz onde procurar primeiro (o ovo do café
+ * da manhã não troca pelos mesmos alimentos que o do jantar).
+ */
+export function trocasEquivalentes(foodId: FoodId, gramas: number, refeicoes: MealId[]): Portion[] {
+  const todas = Object.keys(MEALS) as MealId[]
+  const slot = [...refeicoes, ...todas].flatMap((id) => MEALS[id].slots).find((s) => slotFoods(s).includes(foodId))
+  if (!slot) return []
+
+  const base: Food = FOODS[foodId]
+  const porProteina = slot.modo === 'proteina'
+  const valor = (m: Macros) => (porProteina ? m.p : m.kcal)
+  const ref = valor(macrosOf(base, gramas))
+  // Os limites de porção só valem se a pessoa também está dentro deles
+  const naFaixa = gramas >= base.min && gramas <= base.max
+  return slotFoods(slot).flatMap((id) => {
+    if (id === foodId) return []
+    const alt: Food = FOODS[id]
+    const g = equivalent(base, gramas, alt, porProteina)
+    const troca = portion(id, naFaixa ? roundPortion(alt, g) : arredondar(alt, g))
+    return ref > 0 && Math.abs(valor(troca.macros) - ref) / ref > TOLERANCIA_TROCA ? [] : [troca]
+  })
 }

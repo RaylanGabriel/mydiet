@@ -60,6 +60,13 @@ As migrações são arquivos SQL numerados em `scripts/`, executados à mão e e
 - As respostas são validadas com zod usando `z.coerce.number()`, porque alguns modelos devolvem números como string. Os prompts priorizam TACO e TBCA.
 - `lib/food-sources.ts` é só de servidor e integra Open Food Facts e FatSecret. Os alimentos são sempre normalizados para 100 g ou 100 ml e filtrados por `isPlausible` (calorias precisam bater com os macros). O cache é em memória, por instância.
 
+### Registro de refeições
+
+- Em `/adicionar`, `PlanSuggestionCard` mostra a refeição do cardápio (`lib/meal-plan.ts`) para o tipo escolhido. "Comi isso" salva direto, já concluída; "Ajustar" leva os itens para o formulário.
+- Lanche da manhã e ceia não têm `tipo` próprio no banco: são gravados como `cafe_manha` e `janta`, com o `nome` e o `horario` do plano.
+- `lib/medido.ts` cuida dos itens com valores por 100 g/ml conhecidos (cardápio e `lib/bebidas.ts`). Ao editar uma refeição, eles são reconhecidos pelo nome e pelos valores, então renomear um alimento ou mudar sua tabela faz os já salvos abrirem no formulário comum.
+- Bebidas pesquisadas com a IA ficam em `common_foods` com a categoria `Bebidas`.
+
 ### Treinos
 
 - `exerciseKind()` em `lib/exercise-kind.ts` define como cada exercício é registrado (`carga`, `peso_corporal`, `tempo` ou `cardio`). O tipo é **inferido do nome e do equipamento por regex**, não vem de uma coluna. Exercícios novos com nomes fora dos padrões podem cair no tipo errado.

@@ -1,169 +1,286 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, ChevronDown, Coffee, GlassWater, Plus } from 'lucide-react'
+import { mutate as globalMutate } from 'swr'
+import { ArrowLeft, ChevronRight, GlassWater, PencilLine, Search, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Spinner } from '@/components/ui/spinner'
+import { useCommonFoods } from '@/hooks/use-common-foods'
+import { BEBIDAS, BEBIDAS_COMUNS, COPO, semAcento, type Bebida } from '@/lib/bebidas'
+import { valoresDe } from '@/lib/medido'
+import { createClient } from '@/lib/supabase/client'
+import type { CommonFood } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-export interface DrinkItem {
-  id: string
-  nome: string
-  quantidade: string
-  calorias: number
-  proteina: number
-  carboidratos: number
-  gordura: number
-}
+/** Categoria com que as bebidas pesquisadas ficam guardadas na base de alimentos */
+const CATEGORIA = 'Bebidas'
 
-type DrinkPreset = {
-  id: string
-  nome: string
-  icon: 'coffee' | 'glass'
-  portions: { label: string; quantidade: string; calorias: number; proteina: number; carboidratos: number; gordura: number }[]
-}
-
-const DRINKS: DrinkPreset[] = [
-  {
-    id: 'cafe-sem-acucar',
-    nome: 'Café sem açúcar',
-    icon: 'coffee',
-    portions: [
-      { label: '1 xícara', quantidade: '1 xícara (50 ml)', calorias: 2, proteina: 0.1, carboidratos: 0, gordura: 0 },
-      { label: '1 caneca', quantidade: '1 caneca (200 ml)', calorias: 4, proteina: 0.3, carboidratos: 0, gordura: 0 },
-    ],
+const deAlimento = (food: CommonFood): Bebida => ({
+  nome: food.nome,
+  por100: {
+    kcal: Number(food.calorias),
+    p: Number(food.proteina),
+    c: Number(food.carboidratos),
+    g: Number(food.gordura),
   },
-  {
-    id: 'cafe-com-leite',
-    nome: 'Café com leite',
-    icon: 'coffee',
-    portions: [
-      { label: '1 xícara', quantidade: '1 xícara', calorias: 61, proteina: 3.2, carboidratos: 4.7, gordura: 3.2 },
-      { label: '1 caneca', quantidade: '1 caneca', calorias: 122, proteina: 6.4, carboidratos: 9.4, gordura: 6.4 },
-    ],
-  },
-  {
-    id: 'suco-laranja',
-    nome: 'Suco de laranja',
-    icon: 'glass',
-    portions: [
-      { label: '1 copo', quantidade: '1 copo (200 ml)', calorias: 90, proteina: 1.4, carboidratos: 20.8, gordura: 0.4 },
-      { label: '1 jarra pequena', quantidade: '1 jarra pequena (300 ml)', calorias: 135, proteina: 2.1, carboidratos: 31.2, gordura: 0.6 },
-    ],
-  },
-  {
-    id: 'suco-uva',
-    nome: 'Suco de uva integral',
-    icon: 'glass',
-    portions: [
-      { label: '1 copo', quantidade: '1 copo (200 ml)', calorias: 120, proteina: 0.6, carboidratos: 29, gordura: 0.2 },
-      { label: '1 garrafa pequena', quantidade: '1 garrafa pequena (300 ml)', calorias: 180, proteina: 0.9, carboidratos: 43.5, gordura: 0.3 },
-    ],
-  },
-  {
-    id: 'refrigerante',
-    nome: 'Refrigerante comum',
-    icon: 'glass',
-    portions: [
-      { label: '1 copo', quantidade: '1 copo (200 ml)', calorias: 84, proteina: 0, carboidratos: 21, gordura: 0 },
-      { label: '1 lata', quantidade: '1 lata (350 ml)', calorias: 147, proteina: 0, carboidratos: 36.8, gordura: 0 },
-      { label: '1 garrafa', quantidade: '1 garrafa (600 ml)', calorias: 252, proteina: 0, carboidratos: 63, gordura: 0 },
-    ],
-  },
-  {
-    id: 'cha-acucar',
-    nome: 'Chá com açúcar',
-    icon: 'coffee',
-    portions: [
-      { label: '1 xícara', quantidade: '1 xícara (200 ml)', calorias: 40, proteina: 0, carboidratos: 10, gordura: 0 },
-      { label: '1 caneca', quantidade: '1 caneca (300 ml)', calorias: 60, proteina: 0, carboidratos: 15, gordura: 0 },
-    ],
-  },
-  {
-    id: 'leite',
-    nome: 'Leite integral',
-    icon: 'glass',
-    portions: [
-      { label: '1 copo', quantidade: '1 copo (200 ml)', calorias: 122, proteina: 6.4, carboidratos: 9.4, gordura: 6.4 },
-      { label: '1 caneca', quantidade: '1 caneca (300 ml)', calorias: 183, proteina: 9.6, carboidratos: 14.1, gordura: 9.6 },
-    ],
-  },
-]
+  medida: 'ml',
+  porcoes: COPO,
+})
 
 interface DrinkPickerProps {
-  onAdd: (drink: DrinkItem) => void
+  onAdd: (bebida: Bebida, ml: number) => void
+  /** Bebida fora da lista, para preencher as calorias à mão */
+  onAddManual: (nome: string) => void
 }
 
-export function DrinkPicker({ onAdd }: DrinkPickerProps) {
+export function DrinkPicker({ onAdd, onAddManual }: DrinkPickerProps) {
   const [open, setOpen] = useState(false)
-  const [selectedDrinkId, setSelectedDrinkId] = useState<string | null>(null)
-  const selectedDrink = DRINKS.find((drink) => drink.id === selectedDrinkId)
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3">
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full justify-between"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className="flex items-center gap-2">
-          <GlassWater className="h-4 w-4 text-primary" aria-hidden="true" />
-          Adicionar bebida
-        </span>
-        <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
+    <>
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="h-11 w-full rounded-xl">
+        <GlassWater className="size-4" aria-hidden="true" />
+        Adicionar bebida
       </Button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="bottom"
+          className="flex h-[80dvh] flex-col gap-0 rounded-t-2xl p-0 outline-none"
+          onOpenAutoFocus={(e) => {
+            // Foco na folha, não na busca: no celular o teclado cobriria a lista
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement).focus()
+          }}
+        >
+          {/* O Sheet desmonta o conteúdo depois de fechar: cada abertura começa do zero */}
+          <DrinkForm
+            onAdd={(bebida, ml) => {
+              onAdd(bebida, ml)
+              setOpen(false)
+            }}
+            onAddManual={(nome) => {
+              onAddManual(nome)
+              setOpen(false)
+            }}
+          />
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}
 
-      {open && (
-        <div className="mt-3 flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-2">
-            {DRINKS.map((drink) => {
-              const selected = selectedDrinkId === drink.id
-              const Icon = drink.icon === 'coffee' ? Coffee : GlassWater
-              return (
-                <button
-                  key={drink.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setSelectedDrinkId(drink.id)}
-                  className={cn(
-                    'flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-all duration-200 ease-in-out',
-                    selected ? 'border-primary bg-primary/10 text-foreground' : 'border-border hover:bg-muted',
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="truncate">{drink.nome}</span>
-                  {selected && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
-                </button>
-              )
-            })}
-          </div>
+function DrinkForm({ onAdd, onAddManual }: DrinkPickerProps) {
+  const { foods } = useCommonFoods()
+  const [busca, setBusca] = useState('')
+  const [todas, setTodas] = useState(false)
+  const [escolhida, setEscolhida] = useState<Bebida | null>(null)
+  const [ia, setIa] = useState<{ termo: string; bebidas: Bebida[]; erro?: string } | null>(null)
+  const [pesquisando, setPesquisando] = useState(false)
 
-          {selectedDrink && (
-            <div className="flex flex-col gap-2 border-t border-border pt-3">
-              <p className="text-xs font-medium text-muted-foreground">Escolha a porção de {selectedDrink.nome}</p>
-              <div className="flex flex-wrap gap-2">
-                {selectedDrink.portions.map((portion) => (
-                  <Button
-                    key={portion.quantidade}
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      onAdd({ id: `${selectedDrink.id}-${Date.now()}`, nome: selectedDrink.nome, ...portion })
-                      setSelectedDrinkId(null)
-                      setOpen(false)
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    {portion.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
+  const digitado = busca.trim()
+  const termo = semAcento(busca)
+
+  const guardadas = foods
+    .filter((f) => /^bebida/i.test(f.categoria ?? '') && !BEBIDAS.some((b) => semAcento(b.nome) === semAcento(f.nome)))
+    .map(deAlimento)
+  const palavras = termo.split(' ')
+  const lista = termo
+    ? [...BEBIDAS, ...guardadas].filter((b) => palavras.every((palavra) => semAcento(b.nome).includes(palavra)))
+    : todas
+      ? BEBIDAS
+      : BEBIDAS.slice(0, BEBIDAS_COMUNS)
+  const daIa = ia?.termo === termo ? ia : null
+
+  const pesquisar = async () => {
+    setPesquisando(true)
+    try {
+      const res = await fetch('/api/foods/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // "bebida" evita que "maracujá" volte como a fruta
+        body: JSON.stringify({ q: `${digitado.slice(0, 70)} (bebida)` }),
+      })
+      const data = (await res.json()) as { foods?: CommonFood[]; error?: string }
+      const bebidas = (data.foods ?? []).map(deAlimento)
+      setIa({
+        termo,
+        bebidas,
+        erro: !res.ok ? (data.error ?? 'Não foi possível pesquisar agora.') : bebidas.length === 0 ? 'A IA não reconheceu essa bebida.' : undefined,
+      })
+    } catch {
+      setIa({ termo, bebidas: [], erro: 'Sem conexão. Tente de novo.' })
+    } finally {
+      setPesquisando(false)
+    }
+  }
+
+  /** Guarda na base de alimentos: da próxima vez, aparece na busca sem a IA */
+  const escolherDaIa = async (bebida: Bebida) => {
+    setEscolhida(bebida)
+    const nome = semAcento(bebida.nome)
+    if (foods.some((f) => semAcento(f.nome) === nome)) return
+    const { error } = await createClient().from('common_foods').insert({
+      nome: bebida.nome,
+      quantidade_padrao: '200ml',
+      calorias: bebida.por100.kcal,
+      proteina: bebida.por100.p,
+      carboidratos: bebida.por100.c,
+      gordura: bebida.por100.g,
+      categoria: CATEGORIA,
+    })
+    if (!error) void globalMutate('common-foods')
+  }
+
+  if (escolhida) return <Porcao bebida={escolhida} onVoltar={() => setEscolhida(null)} onAdd={onAdd} />
+
+  return (
+    <>
+      <SheetHeader className="px-4 pt-4 pb-3">
+        <SheetTitle>Adicionar bebida</SheetTitle>
+        <SheetDescription className="sr-only">Escolha na lista ou digite o nome da bebida.</SheetDescription>
+        <div className="relative mt-2">
+          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Digite o nome da bebida"
+            aria-label="Nome da bebida"
+            autoComplete="off"
+            maxLength={70}
+            className="h-11 pl-10"
+          />
         </div>
-      )}
-    </div>
+      </SheetHeader>
+
+      <div className="flex-1 overflow-y-auto px-4 pb-6">
+        <ul className="divide-y divide-border">
+          {lista.map((bebida, i) => (
+            <Linha key={`${bebida.nome}-${i}`} bebida={bebida} onClick={() => setEscolhida(bebida)} />
+          ))}
+        </ul>
+
+        {!termo && !todas && (
+          <Button type="button" variant="ghost" onClick={() => setTodas(true)} className="mt-2 h-11 w-full text-primary">
+            Ver todas as {BEBIDAS.length} bebidas
+          </Button>
+        )}
+
+        {digitado.length >= 2 && (
+          <div className={cn(lista.length > 0 && 'mt-4 border-t border-border pt-4')}>
+            <p className="text-sm text-muted-foreground">
+              {lista.length > 0 ? 'Não é nenhuma dessas?' : `“${digitado}” não está na lista.`}
+            </p>
+            {daIa && daIa.bebidas.length > 0 ? (
+              <>
+                <ul className="divide-y divide-border">
+                  {daIa.bebidas.map((bebida, i) => (
+                    <Linha key={`${bebida.nome}-${i}`} bebida={bebida} onClick={() => void escolherDaIa(bebida)} />
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-muted-foreground">Estimativa da IA, confira se possível.</p>
+              </>
+            ) : (
+              <Button type="button" variant="secondary" onClick={pesquisar} disabled={pesquisando} className="mt-3 h-11 w-full rounded-xl">
+                {pesquisando ? <Spinner /> : <Sparkles className="size-4" aria-hidden="true" />}
+                {pesquisando ? 'Pesquisando...' : 'Pesquisar calorias com IA'}
+              </Button>
+            )}
+            {daIa?.erro && (
+              <p role="alert" className="mt-2 text-sm text-muted-foreground">
+                {daIa.erro}
+              </p>
+            )}
+            <Button type="button" variant="ghost" onClick={() => onAddManual(digitado)} className="mt-2 h-11 w-full rounded-xl">
+              <PencilLine className="size-4" aria-hidden="true" />
+              Informar as calorias
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Linha({ bebida, onClick }: { bebida: Bebida; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="flex min-h-12 w-full items-center gap-3 py-2 text-left">
+        <span className="min-w-0 flex-1 font-medium">{bebida.nome}</span>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{Math.round(bebida.por100.kcal)} kcal / 100 ml</span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+    </li>
+  )
+}
+
+function Porcao({ bebida, onVoltar, onAdd }: { bebida: Bebida; onVoltar: () => void; onAdd: DrinkPickerProps['onAdd'] }) {
+  const [texto, setTexto] = useState(String(bebida.porcoes[0].ml))
+  const ml = Number(texto.replace(',', '.'))
+  const valido = ml > 0 && ml <= 5000
+  const valores = valoresDe(bebida, valido ? ml : 0)
+
+  return (
+    <>
+      <SheetHeader className="flex-row items-center gap-1 px-4 pt-4 pb-2">
+        <button
+          type="button"
+          onClick={onVoltar}
+          aria-label="Voltar para a lista"
+          className="toque -ml-3 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted"
+        >
+          <ArrowLeft className="size-5" aria-hidden="true" />
+        </button>
+        <div className="min-w-0 pr-8">
+          <SheetTitle>{bebida.nome}</SheetTitle>
+          <SheetDescription>Quanto você bebeu?</SheetDescription>
+        </div>
+      </SheetHeader>
+
+      <div className="flex-1 space-y-5 overflow-y-auto px-4 py-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Porções">
+          {bebida.porcoes.map((porcao) => (
+            <button
+              key={porcao.label}
+              type="button"
+              aria-pressed={ml === porcao.ml}
+              onClick={() => setTexto(String(porcao.ml))}
+              className={cn(
+                'toque h-11 rounded-full px-4 text-sm font-medium',
+                ml === porcao.ml ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
+              )}
+            >
+              {porcao.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <Input
+            inputMode="decimal"
+            value={texto}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setTexto(e.target.value)}
+            aria-label="Quantidade em ml"
+            className="h-11 w-24 text-center tabular-nums"
+          />
+          ml
+        </label>
+
+        <div>
+          <p className="text-2xl font-bold tabular-nums">{valores.calorias} kcal</p>
+          <p className="text-sm tabular-nums text-muted-foreground">
+            P {Math.round(valores.proteina)} g · C {Math.round(valores.carboidratos)} g · G {Math.round(valores.gordura)} g
+          </p>
+        </div>
+      </div>
+
+      <div className="border-t border-border p-4 pb-safe">
+        <Button type="button" size="lg" disabled={!valido} onClick={() => onAdd(bebida, ml)} className="mb-4 h-12 w-full rounded-xl text-base">
+          Adicionar
+        </Button>
+      </div>
+    </>
   )
 }
